@@ -125,6 +125,21 @@
     .stats{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
     .topbar h2{font-size:20px}
   }
+  /* month calendar */
+  .cal-head{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+  .cal-title{font-family:'Zilla Slab';font-size:20px;font-weight:700;margin-right:auto}
+  .cal-nav{background:#fff;border:1.5px solid #161616;border-radius:8px;padding:7px 13px;cursor:pointer;font:inherit;font-weight:600;font-size:13px}
+  .cal-nav:hover{background:var(--orange-soft)}
+  .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+  .cal-dow{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:700;text-align:center;padding:4px 0}
+  .cal-cell{min-height:94px;background:var(--panel);border:1.5px solid #161616;border-radius:8px;padding:4px 5px;overflow:hidden;cursor:pointer}
+  .cal-cell:hover{background:#fff7f1}
+  .cal-cell.out{background:#f3f1ec;opacity:.55}
+  .cal-cell.today{border-color:var(--orange);box-shadow:0 0 0 2px var(--orange-soft)}
+  .cal-cell .dnum{font-size:12px;font-weight:700}
+  .cal-cell.today .dnum{color:var(--orange)}
+  .cal-ev{font-size:10.5px;background:var(--orange-soft);color:#9c3d12;border-radius:5px;padding:1px 4px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.5}
+  @media(max-width:760px){ .cal-cell{min-height:60px} .cal-ev{font-size:9px;padding:1px 3px} .cal-cell .dnum{font-size:11px} }
 </style>
 </head>
 <body>
@@ -139,9 +154,13 @@
       <label>Email</label>
       <input id="email" type="email" placeholder="you@reranch.com" autocomplete="username">
       <label>Password</label>
-      <input id="password" type="password" placeholder="••••••••" autocomplete="current-password">
+      <div style="position:relative">
+        <input id="password" type="password" placeholder="••••••••" autocomplete="current-password" style="padding-right:64px">
+        <button type="button" id="pwToggle" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--orange);font:inherit;font-weight:600;font-size:12px;cursor:pointer;padding:4px 6px">Show</button>
+      </div>
       <button class="btn" id="signinBtn">Sign in</button>
       <button class="btn ghost" id="toSignup">New here? Create an account</button>
+      <button class="btn ghost" id="resetBtn">Forgot password? Reset it</button>
       <button class="btn ghost hidden" id="toSignin">Have an account? Sign in</button>
       <button class="btn hidden" id="signupBtn">Create account</button>
       <div id="authMsg"></div>
@@ -203,9 +222,7 @@
       {n:'timeline',l:'Timeline'},{n:'status',l:'Status'},{n:'notes',l:'Notes',ta:1} ],
     sellers: [ {n:'name',l:'Name',req:1},{n:'market',l:'Market'},{n:'email',l:'Email'},{n:'phone',l:'Phone'},
       {n:'property',l:'Property'},{n:'list_price',l:'List price ($)',type:'number'},{n:'timeline',l:'Timeline'},{n:'status',l:'Status'},{n:'notes',l:'Notes',ta:1} ],
-    properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land','Residential','Commercial','Industrial','Ranch','Residential Lease','Industrial Lease']},
-      {n:'board',l:'Board / Market',opts:['PBBOR (Permian Basin)','Odessa','Unlock MLS / ACTRIS (Austin)','Other']},
-      {n:'status',l:'Status',opts:['Active','Pending','Under Contract','Sold','Withdrawn']},{n:'price',l:'Price ($)',type:'number'},{n:'mls_number',l:'MLS #'} ],
+properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land','Residential','Commercial','Industrial','Ranch','Residential Lease','Industrial Lease','Farm']},{n:'status',l:'Status',opts:['Active','Pending','Under Contract','Closing','Sold','Withdrawn','Expired']},{n:'realtor',l:'Realtor (listing agent)'},{n:'realtor_phone',l:'Realtor phone'},{n:'realtor_email',l:'Realtor email'},{n:'mls_number',l:'MLS #'},{n:'cad_number',l:'CAD # / Property ID'},{n:'date_listed',l:'Date listed',type:'date'},{n:'price',l:'List price ($)',type:'number'},{n:'sold_price',l:'Sold price ($)',type:'number'},{n:'price_arrangement',l:'Price arrangement',opts:['For Sale','For Lease','Auction','Call for Price','Owner Financing']},{n:'currency',l:'Currency',opts:['USD']},{n:'address',l:'Street address'},{n:'lot_number',l:'Lot #'},{n:'phase_number',l:'Phase #'},{n:'unit',l:'Unit #'},{n:'city',l:'City'},{n:'state',l:'State',opts:['TX','NM','OK','Other']},{n:'zip',l:'Zip'},{n:'county',l:'County'},{n:'subdivision',l:'Subdivision'},{n:'neighborhood',l:'Neighborhood'},{n:'region',l:'Region'},{n:'mls_area',l:'MLS area'},{n:'country',l:'Country'},{n:'acreage',l:'Acres',type:'number'},{n:'lot_area',l:'Lot area'},{n:'living_area_sqft',l:'Living area (sq ft)',type:'number'},{n:'flooring_size',l:'Flooring size'},{n:'bedrooms',l:'Bedrooms',type:'number'},{n:'bathrooms',l:'Bathrooms',type:'number'},{n:'garage_spaces',l:'Garage spaces',type:'number'},{n:'stories',l:'Stories',type:'number'},{n:'year_built',l:'Year built',type:'number'},{n:'architectural_style',l:'Architectural style'},{n:'style',l:'Style'},{n:'condition_status',l:'Condition status'},{n:'floors',l:'Floors'},{n:'rooms',l:'Rooms'},{n:'heating',l:'Heating'},{n:'cooling',l:'Cooling'},{n:'zoning',l:'Zoning'},{n:'restrictions',l:'Restrictions'},{n:'mud_pid',l:'MUD / PID district'},{n:'well',l:'Well',opts:['Yes','No']},{n:'septic',l:'Septic',opts:['Yes','No']},{n:'city_water',l:'City water',opts:['Yes','No']},{n:'city_sewer',l:'City sewer',opts:['Yes','No']},{n:'pool',l:'Pool',opts:['Yes','No']},{n:'pond',l:'Pond',opts:['Yes','No']},{n:'barn',l:'Barn',opts:['Yes','No']},{n:'storage_building',l:'Storage building',opts:['Yes','No']},{n:'horse_pens',l:'Horse pens',opts:['Yes','No']},{n:'covered_arena',l:'Covered arena',opts:['Yes','No']},{n:'school_district',l:'School district'},{n:'elementary_school',l:'Elementary school'},{n:'junior_high',l:'Junior high'},{n:'high_school',l:'High school'},{n:'college_university',l:'College / University'},{n:'video_tour_url',l:'Video tour URL'},{n:'additional_features',l:'Additional features',ta:1},{n:'others',l:'Other features',ta:1},{n:'description',l:'Description',ta:1},{n:'legal_description',l:'Legal description',ta:1} ],
     tasks: [ {n:'title',l:'Task',req:1},{n:'status',l:'Status',opts:['To-do','In progress','Done']},
       {n:'priority',l:'Priority',opts:['Low','Medium','High']},{n:'due_date',l:'Due date',type:'date'} ],
     calendar_events: [ {n:'title',l:'Event',req:1},
@@ -234,10 +251,11 @@
       {v:'calendar',t:'Calendar',special:'calendar'},
       {v:'tasks',t:'Tasks',tbl:'tasks',cols:['title','status','priority','due_date']},
       {v:'marketing',t:'Marketing',special:'marketing'},
-      {v:'reports',t:'Reports',special:'stub',desc:'Pipeline, production, and compliance reports across the brokerage.'},
+      {v:'reports',t:'Reports',special:'reports'},
     ]},
     {label:'Company', items:[
       {v:'directory',t:'Directory',special:'directory'},
+      {v:'agentfile',t:'Agent File',special:'agentfile'},
       {v:'backoffice',t:'Back Office',tbl:'profiles',cols:['full_name','tier','email'],boAdmin:true},
     ]},
   ];
@@ -266,6 +284,14 @@
     else authMsg('Account created! Ask Chana or Lindsay to approve your access, then sign in.', true);
   };
   $('signoutBtn').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+  $('pwToggle').onclick = () => { const p=$('password'); const show=p.type==='password'; p.type=show?'text':'password'; $('pwToggle').textContent=show?'Hide':'Show'; };
+  $('resetBtn').onclick = async () => {
+    const em=$('email').value.trim();
+    if(!em){ authMsg('Enter your email above first, then tap Reset.'); return; }
+    authMsg('Sending reset link…');
+    const { error } = await sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin+location.pathname });
+    authMsg(error ? error.message : ('Password reset link sent to '+em+'. Check your email to set a new password.'), !error);
+  };
 
   function buildNav(isAgent){
     const nav = $('nav'); nav.innerHTML = '';
@@ -315,6 +341,8 @@
       if (m.special === 'compliance')return renderCompliance(body);
       if (m.special === 'directory') return renderDirectory(body);
       if (m.special === 'calendar')  return renderCalendar(body);
+      if (m.special === 'agentfile') return renderAgentFile(body);
+      if (m.special === 'reports')   return renderReports(body);
       if (m.special === 'marketing') return renderMarketing(body);
       if (m.special === 'stub')      return renderStub(body, m);
       return renderTable(body, m);
@@ -339,7 +367,7 @@
       if (f.opts) return `<label>${f.l}${f.req?' *':''}</label><select id="${id}"><option value="">—</option>${f.opts.map(o=>`<option>${o}</option>`).join('')}</select>`;
       if (f.ta)   return `<label>${f.l}${f.req?' *':''}</label><textarea id="${id}"></textarea>`;
       return `<label>${f.l}${f.req?' *':''}</label><input id="${id}" type="${f.type||'text'}">`;
-    }).join('');
+    }).join('') + (table==='properties' ? `<div style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px"><label>Additional fields (add any extra info)</label><div id="customFields"></div><button class="btn-add sec" type="button" onclick="addCustomRow()" style="margin-top:6px">+ Add field</button></div>` : '');
     $('modalMsg').innerHTML = '';
     if (table === 'properties') {
       const mf = $('mlsFile'), mb = $('mlsImportBtn');
@@ -418,6 +446,14 @@
       msg.innerHTML = `<div class="msg err">${e.message}</div>`;
     }
   }
+  function addCustomRow(name,val){
+    const c=$('customFields'); if(!c) return;
+    const d=document.createElement('div'); d.style.cssText='display:flex;gap:8px;margin-bottom:6px';
+    d.innerHTML='<input class="cf-name" placeholder="Field name" style="flex:1"><input class="cf-val" placeholder="Value" style="flex:1">';
+    if(name) d.querySelector('.cf-name').value=name;
+    if(val) d.querySelector('.cf-val').value=val;
+    c.appendChild(d);
+  }
   function closeModal(){ $('modal').classList.add('hidden'); }
   async function saveRecord(table){
     if(!companyId){ $('modalMsg').innerHTML = `<div class="msg err">No brokerage linked to your account — ask an admin.</div>`; return; }
@@ -428,6 +464,8 @@
       if (v !== '') { row[f.n] = (f.type === 'number') ? Number(v) : v; }
       else if (f.req) { $('modalMsg').innerHTML = `<div class="msg err">${f.l} is required.</div>`; return; }
     }
+    if (table === 'leads' || table === 'properties') row.agent_id = userId;
+    if (table === 'properties') { const cf={}; document.querySelectorAll('#customFields > div').forEach(d=>{ const nm=(d.querySelector('.cf-name')||{}).value||''; const vv=(d.querySelector('.cf-val')||{}).value||''; if(nm.trim()) cf[nm.trim()]=vv.trim(); }); if(Object.keys(cf).length) row.custom_fields=cf; }
     if (table === 'calendar_events') row.owner_id = userId;
     $('modalMsg').innerHTML = '<div class="loado">Saving…</div>';
     const { error } = await sb.from(table).insert(row);
@@ -456,6 +494,13 @@
       <div class="panel">
         <h3>Compliance at a glance</h3>
         <p>Open a transaction, pick its type, and the matching <b>TXR/TREC checklist</b> loads automatically — grouped into <b>Phase 1 Initial Docs</b>, <b>Phase 2 Contract Documents</b>, and <b>Phase 3 Closing Documents</b>. Check items off as you turn them in; back office reviews and approves. Go to <b>Transactions</b> to start.</p>
+      </div>
+      <div class="panel"><h3>Quick links</h3>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
+          <a class="btn-add sec" href="https://apps.docusign.com/send/home" target="_blank" rel="noopener" style="text-decoration:none">✍️ DocuSign</a>
+          <a class="btn-add sec" href="https://www.trec.texas.gov/" target="_blank" rel="noopener" style="text-decoration:none">TREC</a>
+          <a class="btn-add sec" href="https://www.zipform.com/" target="_blank" rel="noopener" style="text-decoration:none">zipForm</a>
+        </div>
       </div>`;
   }
 
@@ -476,12 +521,11 @@
     if (error) inner = `<div class="msg err">${error.message}</div>`;
     else if (!data || !data.length) inner = `<div class="empty">No listings yet. Click <b>+ Add Listing</b> — every brokerage listing shows here so whoever's on the phone can see current inventory.</div>`;
     else {
-      const rows = data.map(r => `<tr><td>${r.name ?? '—'}</td><td>${r.type ?? '—'}</td><td><span class="tag">${r.board ?? '—'}</span></td><td>${r.status ?? '—'}</td><td>${r.price ?? '—'}</td><td>${r.listed_by ?? '—'}</td></tr>`).join('');
-      inner = `<div class="tablewrap"><table><thead><tr><th>Listing</th><th>Type</th><th>Board</th><th>Status</th><th>Price</th><th>Listed by</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+      const rows = data.map(r => `<tr class="clickable" onclick="openListing('${r.id}')"><td>${r.name ?? '—'}</td><td>${r.type ?? '—'}</td><td>${r.status ?? '—'}</td><td>${r.price ?? '—'}</td><td>${r.realtor ?? '—'}</td></tr>`).join('');
+      inner = `<div class="tablewrap"><table><thead><tr><th>Listing</th><th>Type</th><th>Status</th><th>Price</th><th>Listed by</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     }
     body.innerHTML = `
       ${addBar('properties')}
-      <div class="note">Boards/markets: <b>PBBOR (Permian Basin)</b> · <b>Odessa</b> · <b>Unlock MLS / ACTRIS (Austin)</b> · Other. Only PBBOR &amp; Odessa connect by feed; everything else is added manually with <b>+ Add Listing</b>.</div>
       <div class="panel">${inner}</div>`;
   }
 
@@ -495,8 +539,9 @@
     else {
       const rows = data.map(r => {
         const items = r.items || {};
-        const done = Object.values(items).filter(Boolean).length;
-        const total = Object.keys(items).length;
+        const formItems = Object.entries(items).filter(([k])=>!k.startsWith('__'));
+        const done = formItems.filter(([,v])=>v).length;
+        const total = formItems.length;
         const pct = total ? Math.round(done/total*100) : 0;
         return `<tr class="clickable" onclick="openComplianceFile('${r.id}')"><td>${esc(r.deal||'—')}</td><td>${esc(r.type||'—')}</td><td><span class="badge ${badgeClass(r.status)}">${esc(r.status||'Submitted')}</span></td><td>${total?done+'/'+total+' ('+pct+'%)':'—'}</td></tr>`;
       }).join('');
@@ -535,7 +580,7 @@
     if(!type){ $('modalMsg').innerHTML = `<div class="msg err">Pick a transaction type.</div>`; return; }
     if(!deal){ $('modalMsg').innerHTML = `<div class="msg err">Enter a deal name.</div>`; return; }
     $('modalMsg').innerHTML = '<div class="loado">Creating…</div>';
-    const { data, error } = await sb.from('compliance_files').insert({ company_id:companyId, type, deal, status:'Submitted', items:{} }).select('id').single();
+    const { data, error } = await sb.from('compliance_files').insert({ company_id:companyId, agent_id:userId, type, deal, status:'Submitted', items:{} }).select('id').single();
     if(error){ $('modalMsg').innerHTML = `<div class="msg err">${error.message}</div>`; return; }
     closeModal();
     openComplianceFile(data.id);
@@ -565,6 +610,33 @@
     });
     if(!forms.length) phasesHtml = `<div class="empty">No form list found for "${esc(f.type)}". You can still track its status above.</div>`;
     const statusOpts = STATUSES.map(s=>`<option ${s===(f.status||'Submitted')?'selected':''}>${s}</option>`).join('');
+    const d0 = items.__details || {}; const c0 = items.__commission || {};
+    const detailsPanel = `
+      <div class="panel"><h3>Transaction details</h3>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div><label>Client name</label><input id="td_client" value="${esc(d0.client||'')}"></div>
+          <div><label>Property address</label><input id="td_address" value="${esc(d0.address||'')}"></div>
+          <div><label>Start date</label><input id="td_start" type="date" value="${esc(d0.start||'')}"></div>
+          <div><label>End date</label><input id="td_end" type="date" value="${esc(d0.end||'')}"></div>
+        </div>
+      </div>
+      <div class="panel"><h3>Commission breakdown</h3>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div><label>Total sales / lease price ($)</label><input id="cm_sales" type="number" step="0.01" value="${c0.sales??''}"></div>
+          <div><label>Full commission rate (%)</label><input id="cm_rate" type="number" step="0.001" value="${c0.rate??''}"></div>
+          <div><label>Referral fee rate (%)</label><input id="cm_refRate" type="number" step="0.001" value="${c0.refRate??''}"></div>
+          <div><label>Referral paid by</label><select id="cm_refBy">
+            <option ${c0.refBy==='Off the top (both)'?'selected':''}>Off the top (both)</option>
+            <option ${c0.refBy==="Realtor's side"?'selected':''}>Realtor's side</option>
+            <option ${c0.refBy==="Brokerage's side"?'selected':''}>Brokerage's side</option>
+          </select></div>
+          <div><label>Realtor split (%)</label><input id="cm_split" type="number" step="0.001" value="${c0.split??''}"></div>
+          <div><label>Realtor flat fee ($, optional — overrides split)</label><input id="cm_flat" type="number" step="0.01" value="${c0.flat??''}"></div>
+        </div>
+        <div id="cm_out" style="margin-top:12px"></div>
+        <button class="btn" id="cmSave" style="margin-top:14px">Save details &amp; commission</button>
+        <div id="cmMsg"></div>
+      </div>`;
     body.innerHTML = `
       <button class="backbtn" onclick="renderView('compliance')">← Back to Transactions</button>
       <div class="panel">
@@ -577,10 +649,12 @@
         <div class="prog"><i style="width:${pct}%"></i></div>
       </div>
       <div class="panel"><h3>Document checklist</h3>${phasesHtml}</div>
+      ${detailsPanel}
       <div class="panel"><h3>Signed documents</h3>
         <p style="color:var(--muted);font-size:13px;margin-bottom:12px">Upload the actual PDFs or scans — disclosures, contracts, surveys, title. Only your brokerage can see these.</p>
         <input type="file" id="docFile" style="display:none" accept=".pdf,.png,.jpg,.jpeg,.webp,.heic,.heif,.doc,.docx,.xls,.xlsx,.txt">
         <button class="btn-add" type="button" id="docPickBtn">+ Upload document</button>
+        <a class="btn-add sec" href="https://apps.docusign.com/send/home" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block;margin-left:8px">✍️ Open in DocuSign</a>
         <div id="docUpMsg" style="margin-top:10px"></div>
         <div id="docList" style="margin-top:12px"><div class="loado">Loading documents…</div></div>
       </div>
@@ -599,6 +673,9 @@
       pickBtn.onclick = () => fileInput.click();
       fileInput.onchange = () => { if(fileInput.files[0]) uploadDoc(id, fileInput.files[0]); fileInput.value=''; };
     }
+    ['cm_sales','cm_rate','cm_refRate','cm_split','cm_flat'].forEach(fid=>{ const el=$(fid); if(el) el.oninput=cmCompute; });
+    { const rb=$('cm_refBy'); if(rb) rb.onchange=cmCompute; }
+    if($('cmSave')){ cmCompute(); $('cmSave').onclick=()=>cmSave(id); }
     loadDocs(id);
   }
 
@@ -648,6 +725,36 @@
     $('cfReviewMsg').innerHTML = error ? `<div class="msg err">${error.message}</div>` : `<div class="msg ok">Review saved.</div>`;
   }
 
+  function cmCompute(){
+    const num=id=>{ const v=parseFloat(($(id)||{}).value); return isNaN(v)?0:v; };
+    const S=num('cm_sales'), r1=num('cm_rate'), r2=num('cm_refRate'), split=num('cm_split'), flat=num('cm_flat');
+    const refBy=($('cm_refBy')||{}).value||'Off the top (both)';
+    const full=S*r1/100, referral=full*r2/100, afterRef=full-referral;
+    let realtor=0, brokerage=0;
+    if(refBy==='Off the top (both)'){ realtor = flat>0 ? flat : afterRef*split/100; brokerage = afterRef - realtor; }
+    else if(refBy==="Realtor's side"){ const rg = flat>0 ? flat : full*split/100; realtor = rg - referral; brokerage = full - rg; }
+    else { const rs = flat>0 ? flat : full*split/100; realtor = rs; brokerage = full - rs - referral; }
+    const money=n=>'$'+(Number(n)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+    const out=$('cm_out'); if(!out) return;
+    out.innerHTML=`<div class="tablewrap"><table>
+      <tr><th style="text-transform:none">Full commission</th><td>${money(full)}</td></tr>
+      <tr><th style="text-transform:none">Referral fee</th><td>${money(referral)}</td></tr>
+      <tr><th style="text-transform:none">Commission after referral</th><td>${money(afterRef)}</td></tr>
+      <tr><th style="text-transform:none">Amount due to realtor</th><td><b>${money(realtor)}</b></td></tr>
+      <tr><th style="text-transform:none">Amount due to brokerage</th><td><b>${money(brokerage)}</b></td></tr>
+    </table></div>`;
+  }
+  async function cmSave(id){
+    const val=i2=>($(i2)||{}).value||'';
+    const numv=i2=>{ const v=parseFloat(($(i2)||{}).value); return isNaN(v)?null:v; };
+    if(!window.__cf) window.__cf={id,items:{}};
+    window.__cf.items.__details={ client:val('td_client'), address:val('td_address'), start:val('td_start'), end:val('td_end') };
+    window.__cf.items.__commission={ sales:numv('cm_sales'), rate:numv('cm_rate'), refRate:numv('cm_refRate'), refBy:val('cm_refBy'), split:numv('cm_split'), flat:numv('cm_flat') };
+    $('cmMsg').innerHTML='<div class="loado">Saving…</div>';
+    const { error } = await sb.from('compliance_files').update({ items: window.__cf.items }).eq('id', id);
+    $('cmMsg').innerHTML = error ? `<div class="msg err">${error.message}</div>` : `<div class="msg ok">Saved details & commission.</div>`;
+  }
+
   async function renderDirectory(body) {
     const { data, error } = await sb.from('profiles').select('*').order('tier');
     let inner;
@@ -660,31 +767,61 @@
     body.innerHTML = `<div class="note">Always-available brokerage directory — click any email to contact. Visible to everyone.</div><div class="panel dir">${inner}</div>`;
   }
 
-  async function renderCalendar(body) {
-    const { data, error } = await sb.from('calendar_events').select('*').order('event_date', { ascending:true }).limit(500);
-    const bar = `<div class="addbar"><button class="btn-add" type="button" onclick="openAddForm('calendar_events')">+ Add Event</button></div>`;
-    if (error) { body.innerHTML = bar + `<div class="msg err">${error.message}</div>`; return; }
-    if (!data || !data.length) { body.innerHTML = bar + `<div class="panel"><div class="empty">No events yet. Click <b>+ Add Event</b> to add an open house, training, showing or closing — with start and end times.</div></div>`; return; }
-    const todayStr = new Date().toISOString().slice(0,10);
-    const fmtTime = t => { if(!t) return ''; const [h,mn] = String(t).split(':'); let hr = parseInt(h,10); const ap = hr>=12?'PM':'AM'; hr = hr%12||12; return `${hr}:${mn} ${ap}`; };
-    const fmtRange = r => { const s = fmtTime(r.start_time), e = fmtTime(r.end_time); if(s&&e) return `${s} – ${e}`; if(s) return s; return 'All day'; };
-    const dayKey = ev => String(ev.event_date||'').slice(0,10);
-    const fmtDay = k => { const dt = new Date(k+'T00:00:00'); return dt.toLocaleDateString(undefined,{weekday:'long', month:'long', day:'numeric', year:'numeric'}); };
-    const sortEv = (a,b) => (dayKey(a)+(a.start_time||'')).localeCompare(dayKey(b)+(b.start_time||''));
-    const upcoming = data.filter(e => dayKey(e) >= todayStr).sort(sortEv);
-    const past = data.filter(e => dayKey(e) < todayStr).sort(sortEv).reverse();
-    const evCard = ev => `<div class="ev-item"><div class="ev-time">${fmtRange(ev)}</div><div class="ev-main"><b>${esc(ev.title||'Event')}</b> ${ev.type?`<span class="tag">${esc(ev.type)}</span>`:''}${ev.notes?`<span class="ev-note">${esc(ev.notes)}</span>`:''}</div></div>`;
-    const groupByDay = evs => {
-      const groups = {};
-      evs.forEach(ev => { const k = dayKey(ev); (groups[k] = groups[k]||[]).push(ev); });
-      return Object.keys(groups).map(k => `<div class="ev-day"><h4>${fmtDay(k)}</h4>${groups[k].map(evCard).join('')}</div>`).join('');
-    };
-    body.innerHTML = bar +
-      `<div class="panel"><h3>Upcoming</h3>${upcoming.length ? groupByDay(upcoming) : '<div class="empty">Nothing coming up. Add an event above.</div>'}</div>` +
-      (past.length ? `<div class="panel"><h3>Past events</h3>${groupByDay(past.slice(0,40))}</div>` : '');
+  function calKey(dt){ return `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`; }
+  function monthMatrix(d){
+    const first=new Date(d.getFullYear(), d.getMonth(), 1);
+    const start=new Date(first); start.setDate(1 - first.getDay());
+    const weeks=[]; const cur=new Date(start);
+    for(let w=0;w<6;w++){ const row=[]; for(let i=0;i<7;i++){ row.push(new Date(cur)); cur.setDate(cur.getDate()+1); } weeks.push(row); }
+    return weeks;
   }
-
-  async function renderMarketing(body) {
+  const calFmtTime = t => { if(!t) return ''; const [h,mn]=String(t).split(':'); let hr=parseInt(h,10); const ap=hr>=12?'PM':'AM'; hr=hr%12||12; return `${hr}:${mn} ${ap}`; };
+  const calFmtRange = r => { const s=calFmtTime(r.start_time), e=calFmtTime(r.end_time); if(s&&e) return `${s} – ${e}`; if(s) return s; return 'All day'; };
+  function calShift(n){ const d=window.__calMonth; window.__calMonth=new Date(d.getFullYear(), d.getMonth()+n, 1); drawCalendar(); }
+  function calToday(){ window.__calMonth=new Date(); drawCalendar(); }
+  function calAddOn(dateStr){ openAddForm('calendar_events'); const el=$('f_event_date'); if(el) el.value=dateStr; }
+  async function renderCalendar(body) {
+    if(!(window.__calMonth instanceof Date)) window.__calMonth=new Date();
+    const { data, error } = await sb.from('calendar_events').select('*').limit(1000);
+    if (error) { body.innerHTML = `<div class="addbar"><button class="btn-add" type="button" onclick="openAddForm('calendar_events')">+ Add Event</button></div><div class="msg err">${error.message}</div>`; return; }
+    window.__calEvents = data || [];
+    drawCalendar();
+  }
+  function drawCalendar(){
+    const body=$('viewBody'); const events=window.__calEvents||[]; const d=window.__calMonth;
+    const monthName=d.toLocaleDateString(undefined,{month:'long', year:'numeric'});
+    const todayStr=calKey(new Date());
+    const monthPrefix=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+    const byDay={};
+    events.forEach(ev=>{ const k=String(ev.event_date||'').slice(0,10); (byDay[k]=byDay[k]||[]).push(ev); });
+    Object.values(byDay).forEach(a=>a.sort((x,y)=>String(x.start_time||'').localeCompare(String(y.start_time||''))));
+    const dow=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(x=>`<div class="cal-dow">${x}</div>`).join('');
+    let cells='';
+    monthMatrix(d).forEach(row=>row.forEach(cell=>{
+      const k=calKey(cell); const out=cell.getMonth()!==d.getMonth(); const today=k===todayStr; const evs=byDay[k]||[];
+      const evHtml=evs.slice(0,3).map(ev=>{ const tr=calFmtRange(ev); const lab=(tr && tr!=='All day')?`<b>${esc(calFmtTime(ev.start_time))}</b> `:''; return `<div class="cal-ev" title="${esc((tr!=='All day'?tr+' ':'')+(ev.title||''))}">${lab}${esc(ev.title||'Event')}</div>`; }).join('');
+      const more=evs.length>3?`<div class="cal-ev" style="background:none;color:var(--muted)">+${evs.length-3} more</div>`:'';
+      cells+=`<div class="cal-cell ${out?'out':''} ${today?'today':''}" onclick="calAddOn('${k}')"><div class="dnum">${cell.getDate()}</div>${evHtml}${more}</div>`;
+    }));
+    const monthEvents=events.filter(ev=>String(ev.event_date||'').slice(0,7)===monthPrefix)
+      .sort((a,b)=>(String(a.event_date)+String(a.start_time||'')).localeCompare(String(b.event_date)+String(b.start_time||'')));
+    const fmtDay=k=>{ const dt=new Date(k+'T00:00:00'); return dt.toLocaleDateString(undefined,{weekday:'short', month:'short', day:'numeric'}); };
+    const agenda = monthEvents.length ? monthEvents.map(ev=>`<div class="ev-item"><div class="ev-time">${esc(fmtDay(String(ev.event_date).slice(0,10)))}<br><span style="font-weight:600;color:var(--muted)">${esc(calFmtRange(ev))}</span></div><div class="ev-main"><b>${esc(ev.title||'Event')}</b> ${ev.type?`<span class="tag">${esc(ev.type)}</span>`:''}${ev.notes?`<span class="ev-note">${esc(ev.notes)}</span>`:''}</div></div>`).join('') : '<div class="empty">No events this month. Click any day above to add one.</div>';
+    body.innerHTML=`
+      <div class="addbar"><button class="btn-add" type="button" onclick="openAddForm('calendar_events')">+ Add Event</button></div>
+      <div class="panel">
+        <div class="cal-head">
+          <div class="cal-title">${monthName}</div>
+          <button class="cal-nav" type="button" onclick="calShift(-1)">‹ Prev</button>
+          <button class="cal-nav" type="button" onclick="calToday()">Today</button>
+          <button class="cal-nav" type="button" onclick="calShift(1)">Next ›</button>
+        </div>
+        <div class="cal-grid">${dow}${cells}</div>
+        <p style="color:var(--muted);font-size:12.5px;margin-top:10px">Tip: click any day to add an event on that date.</p>
+      </div>
+      <div class="panel"><h3>This month</h3>${agenda}</div>`;
+  }
+    async function renderMarketing(body) {
     const [emails, news, social] = await Promise.all([count('email_campaigns'), count('newsletters'), count('social_posts')]);
     body.innerHTML = `
       <div class="stats">
@@ -753,6 +890,177 @@
   function renderStub(body, m) {
     body.innerHTML = `<div class="panel"><h3>${m.t}</h3><p>${m.desc||''}</p><p style="margin-top:10px"><span class="tag">Set up — configuration next</span> This module is part of the app and ready to be built out next.</p></div>`;
   }
+
+  // ===== Agent File (private per-realtor) + Reports =====
+  function daysUntil(dateStr){ if(!dateStr) return null; const d=new Date(dateStr+'T00:00:00'); const t=new Date(); t.setHours(0,0,0,0); return Math.round((d-t)/86400000); }
+  function expBadge(dateStr){ const n=daysUntil(dateStr); if(n===null) return '<span class="badge sub">—</span>'; if(n<0) return `<span class="badge att">Expired ${-n}d ago</span>`; if(n<=60) return `<span class="badge rev">In ${n}d</span>`; return `<span class="badge app">In ${n}d</span>`; }
+
+  async function renderAgentFile(body){
+    const admin = profile.tier !== 'agent';
+    if(admin){
+      const { data: people } = await sb.from('profiles').select('id,full_name,email,tier').order('full_name');
+      const opts=(people||[]).map(p=>`<option value="${p.id}">${esc(p.full_name||p.email)} — ${TIERS[p.tier]||p.tier}</option>`).join('');
+      body.innerHTML=`<div class="note">Private brokerage file — license, commission split, and confidential paperwork. Visible only to the realtor and admin staff. Separate from the public Documents portal.</div>
+        <div class="panel"><label>Choose a team member</label><select id="afPick"><option value="">— choose —</option>${opts}</select></div>
+        <div id="afDetail"></div>`;
+      $('afPick').onchange=()=>{ const id=$('afPick').value; if(id) loadAgentFile(id,true); else $('afDetail').innerHTML=''; };
+    } else {
+      body.innerHTML=`<div class="note">Your private brokerage file — your license, commission split, and paperwork, kept between you and the admin staff.</div><div id="afDetail"><div class="loado">Loading…</div></div>`;
+      loadAgentFile(userId,false);
+    }
+  }
+  async function loadAgentFile(profileId, canEdit){
+    const el=$('afDetail'); el.innerHTML='<div class="loado">Loading…</div>';
+    const { data: af, error } = await sb.from('agent_file').select('*').eq('profile_id',profileId).maybeSingle();
+    if(error){ el.innerHTML=`<div class="note"><b>One-time setup needed:</b> run <b>agent-file-setup.sql</b> in Supabase, then reload this page. (${esc(error.message)})</div>`; return; }
+    const { data: who } = await sb.from('profiles').select('full_name,email').eq('id',profileId).maybeSingle();
+    const f=af||{}; const ro=canEdit?'':'disabled';
+    const field=(id,label,val,type='text')=>`<div><label>${label}</label><input id="af_${id}" type="${type}" value="${esc(val==null?'':val)}" ${ro}></div>`;
+    el.innerHTML=`
+      <div class="panel"><h3>Contact information</h3>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div><label>Name</label><input value="${esc((who&&who.full_name)||'')}" disabled></div>
+          <div><label>Email</label><input value="${esc((who&&who.email)||'')}" disabled></div>
+          ${field('phone','Phone',f.phone)}
+          ${field('cell','Cell',f.cell)}
+          ${field('office_phone','Office phone',f.office_phone)}
+        </div>
+      </div>
+      <div class="panel"><h3>License &amp; compliance</h3>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          ${field('license_number','TREC license #',f.license_number)}
+          <div><label>License expires ${f.license_expires?expBadge(f.license_expires):''}</label><input id="af_license_expires" type="date" value="${esc(f.license_expires||'')}" ${ro}></div>
+          ${field('eo_carrier','E&O carrier',f.eo_carrier)}
+          <div><label>E&O expires ${f.eo_expires?expBadge(f.eo_expires):''}</label><input id="af_eo_expires" type="date" value="${esc(f.eo_expires||'')}" ${ro}></div>
+          <div><label>Continuing-ed due ${f.ce_due?expBadge(f.ce_due):''}</label><input id="af_ce_due" type="date" value="${esc(f.ce_due||'')}" ${ro}></div>
+        </div>
+      </div>
+      <div class="panel"><h3>Commission split</h3>
+        <label>Split / plan</label><input id="af_commission_split" value="${esc(f.commission_split||'')}" placeholder="e.g. 70/30, 80/20 to 18k cap, 100% + 295/txn" ${ro}>
+        <label>Notes</label><textarea id="af_notes" ${ro}>${esc(f.notes||'')}</textarea>
+        ${canEdit?`<button class="btn" id="afSave" style="margin-top:14px">Save file</button><div id="afMsg"></div>`:''}
+      </div>
+      <div class="panel"><h3>Private paperwork</h3>
+        <p style="color:var(--muted);font-size:13px;margin-bottom:12px">Brokerage agreements, policies &amp; procedures, commission paperwork. Private to this realtor and admin staff — not the public Documents portal.</p>
+        <input type="file" id="afDocFile" style="display:none" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.txt">
+        <button class="btn-add" type="button" id="afDocPick">+ Upload paperwork</button>
+        <div id="afDocMsg" style="margin-top:10px"></div>
+        <div id="afDocList" style="margin-top:12px"><div class="loado">Loading…</div></div>
+      </div>`;
+    if(canEdit && $('afSave')) $('afSave').onclick=()=>saveAgentFile(profileId);
+    const pick=$('afDocPick'), fin=$('afDocFile');
+    pick.onclick=()=>fin.click();
+    fin.onchange=()=>{ if(fin.files[0]) uploadAgentDoc(profileId, fin.files[0]); fin.value=''; };
+    loadAgentDocs(profileId);
+  }
+  async function saveAgentFile(profileId){
+    const v=id=>{ const e=$('af_'+id); let x=e?e.value.trim():''; return x===''?null:x; };
+    const row={ profile_id:profileId, company_id:companyId, license_number:v('license_number'), license_expires:v('license_expires'), eo_carrier:v('eo_carrier'), eo_expires:v('eo_expires'), ce_due:v('ce_due'), commission_split:v('commission_split'), phone:v('phone'), cell:v('cell'), office_phone:v('office_phone'), notes:v('notes'), updated_at:new Date().toISOString() };
+    $('afMsg').innerHTML='<div class="loado">Saving…</div>';
+    const { error } = await sb.from('agent_file').upsert(row,{onConflict:'profile_id'});
+    $('afMsg').innerHTML = error?`<div class="msg err">${error.message}</div>`:`<div class="msg ok">Saved.</div>`;
+  }
+  async function loadAgentDocs(profileId){
+    const el=$('afDocList'); if(!el) return;
+    const { data, error } = await sb.from('agent_documents').select('*').eq('profile_id',profileId).order('created_at',{ascending:false});
+    if(error){ el.innerHTML=`<div class="empty" style="padding:12px 0">${esc(error.message)}</div>`; return; }
+    if(!data||!data.length){ el.innerHTML=`<div class="empty" style="padding:12px 0">No paperwork uploaded yet.</div>`; return; }
+    el.innerHTML=data.map(d=>`<div class="doc-row"><div class="doc-ic">📄</div><div class="doc-meta"><b>${esc(d.name)}</b><span>${d.size?Math.round(d.size/1024)+' KB · ':''}${new Date(d.created_at).toLocaleDateString()}</span></div><button class="doc-btn" type="button" onclick="viewAgentDoc('${esc(d.path)}')">View</button><button class="doc-btn del" type="button" onclick="deleteAgentDoc('${d.id}','${profileId}')">Delete</button></div>`).join('');
+  }
+  async function uploadAgentDoc(profileId, file){
+    const msg=$('afDocMsg');
+    if(!companyId){ msg.innerHTML=`<div class="msg err">No brokerage linked.</div>`; return; }
+    msg.innerHTML=`<div class="loado">Uploading ${esc(file.name)}…</div>`;
+    const safe=file.name.replace(/[^a-zA-Z0-9._-]/g,'_');
+    const path=`${companyId}/agentfile/${profileId}/${Date.now()}-${safe}`;
+    const { error: upErr } = await sb.storage.from('documents').upload(path, file, { contentType:file.type||'application/octet-stream', upsert:false });
+    if(upErr){ msg.innerHTML=`<div class="msg err">${upErr.message}</div>`; return; }
+    const { error: insErr } = await sb.from('agent_documents').insert({ company_id:companyId, profile_id:profileId, name:file.name, path, size:file.size, mime:file.type });
+    if(insErr){ msg.innerHTML=`<div class="msg err">${insErr.message}</div>`; return; }
+    msg.innerHTML=`<div class="msg ok">Uploaded.</div>`; loadAgentDocs(profileId);
+  }
+  async function viewAgentDoc(path){ const { data, error } = await sb.storage.from('documents').createSignedUrl(path,3600); if(error){ alert(error.message); return; } window.open(data.signedUrl,'_blank'); }
+  async function deleteAgentDoc(id, profileId){ if(!confirm('Delete this document? This cannot be undone.')) return; const { data:d } = await sb.from('agent_documents').select('path').eq('id',id).single(); if(d&&d.path) await sb.storage.from('documents').remove([d.path]); await sb.from('agent_documents').delete().eq('id',id); loadAgentDocs(profileId); }
+
+  async function renderReports(body){
+    body.innerHTML='<div class="loado">Building reports…</div>';
+    const { data: people } = await sb.from('profiles').select('id,full_name,email,tier');
+    const nameOf = id => { const p=(people||[]).find(x=>x.id===id); return p?(p.full_name||p.email):'—'; };
+    const { data: af, error: afErr } = await sb.from('agent_file').select('*');
+    let licHtml;
+    if(afErr){ licHtml=`<div class="note"><b>One-time setup needed:</b> run <b>agent-file-setup.sql</b> in Supabase to enable this report. (${esc(afErr.message)})</div>`; }
+    else if(!af||!af.length){ licHtml='<div class="empty">No agent files yet. Add license &amp; split info under <b>Agent File</b>.</div>'; }
+    else {
+      const rows=af.map(f=>({f,d:daysUntil(f.license_expires)})).sort((a,b)=>{ if(a.d===null) return 1; if(b.d===null) return -1; return a.d-b.d; })
+        .map(({f})=>`<tr><td>${esc(nameOf(f.profile_id))}</td><td>${esc(f.license_number||'—')}</td><td>${f.license_expires?esc(f.license_expires)+' '+expBadge(f.license_expires):'—'}</td><td>${f.eo_expires?esc(f.eo_expires)+' '+expBadge(f.eo_expires):'—'}</td><td>${esc(f.commission_split||'—')}</td></tr>`).join('');
+      licHtml=`<div class="tablewrap"><table><thead><tr><th>Realtor</th><th>License #</th><th>License expires</th><th>E&O expires</th><th>Commission split</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    }
+    const { data: tx, error: txErr } = await sb.from('compliance_files').select('agent_id,status');
+    const { data: lp } = await sb.from('properties').select('agent_id');
+    let prodHtml;
+    if(txErr){ prodHtml=`<div class="msg err">${esc(txErr.message)}</div>`; }
+    else {
+      const counts={}; const bump=k=>{ k=k||'unassigned'; counts[k]=counts[k]||{total:0,approved:0,listings:0}; return counts[k]; };
+      (tx||[]).forEach(t=>{ const c=bump(t.agent_id); c.total++; if(t.status==='Approved') c.approved++; });
+      (lp||[]).forEach(p=>{ bump(p.agent_id).listings++; });
+      const keys=Object.keys(counts).sort((a,b)=>(counts[b].total+counts[b].listings)-(counts[a].total+counts[a].listings));
+      if(!keys.length){ prodHtml='<div class="empty">No transactions or listings yet.</div>'; }
+      else prodHtml=`<div class="tablewrap"><table><thead><tr><th>Realtor</th><th>Transactions</th><th>Approved</th><th>Listings</th></tr></thead><tbody>${keys.map(k=>`<tr><td>${k==='unassigned'?'<span style="color:var(--muted)">Unassigned</span>':esc(nameOf(k))}</td><td><b>${counts[k].total}</b></td><td>${counts[k].approved}</td><td>${counts[k].listings}</td></tr>`).join('')}</tbody></table></div>`;
+    }
+    body.innerHTML=`
+      <div class="panel"><h3>Licenses &amp; commission splits</h3>
+        <p style="color:var(--muted);font-size:13px;margin-bottom:10px">Soonest-expiring first. <span class="badge att">Red</span> expired, <span class="badge rev">amber</span> within 60 days.</p>
+        ${licHtml}</div>
+      <div class="panel"><h3>Production — transactions per realtor</h3>${prodHtml}</div>`;
+  }
+
+  // ===== Listing detail + documents =====
+  async function openListing(id){
+    const body=$('viewBody'); $('viewTitle').textContent='Listing'; body.innerHTML='<div class="loado">Loading…</div>';
+    const { data:p, error } = await sb.from('properties').select('*').eq('id',id).single();
+    if(error){ body.innerHTML=`<div class="msg err">${error.message}</div>`; return; }
+    const row=(l,v)=>(v===null||v===undefined||v==='')?'':`<div><b>${l}</b>${esc(String(v))}</div>`;
+    const addr=[p.address,p.unit,p.city,p.state,p.zip].filter(Boolean).join(', ');
+    const schools=[p.elementary_school,p.junior_high,p.high_school].filter(Boolean).join(' / ');
+    const kv=[['Realtor',p.realtor],['Agent phone',p.realtor_phone],['Agent email',p.realtor_email],['Type',p.type],['Status',p.status],['List price',p.price?('$'+Number(p.price).toLocaleString()):''],['Sold price',p.sold_price?('$'+Number(p.sold_price).toLocaleString()):''],['Acres',p.acreage],['MLS #',p.mls_number],['CAD #',p.cad_number],['County',p.county],['Subdivision',p.subdivision],['Address',addr],['Beds',p.bedrooms],['Baths',p.bathrooms],['Sq ft',p.living_area_sqft],['Year built',p.year_built],['Zoning',p.zoning],['Restrictions',p.restrictions],['Schools',schools]].map(([l,v])=>row(l,v)).join('');
+    body.innerHTML=`
+      <button class="backbtn" onclick="renderView('listings')">← Back to Listings</button>
+      <div class="panel"><h3>${esc(p.name||'Listing')}</h3><div class="kv">${kv}</div>
+        ${p.description?`<p style="margin-top:10px">${esc(p.description)}</p>`:''}
+        ${p.legal_description?`<p style="margin-top:8px;color:var(--muted)"><b>Legal description:</b> ${esc(p.legal_description)}</p>`:''}
+        ${Array.isArray(p.photos)&&p.photos.length?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${p.photos.slice(0,30).map(u=>`<img src="${esc(u)}" style="height:120px;border-radius:8px;border:1.5px solid #161616;object-fit:cover" loading="lazy">`).join('')}`:''}
+        ${p.custom_fields&&Object.keys(p.custom_fields).length?`<div class="kv" style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">${Object.entries(p.custom_fields).map(([k,v])=>`<div><b>${esc(k)}</b>${esc(String(v))}</div>`).join('')}</div>`:''}</div>
+      <div class="panel"><h3>Listing documents</h3>
+        <p style="color:var(--muted);font-size:13px;margin-bottom:12px">Disclosures, surveys, plats, and other documents for this listing.</p>
+        <input type="file" id="lsDocFile" style="display:none" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.txt">
+        <button class="btn-add" type="button" id="lsDocPick">+ Upload document</button>
+        <a class="btn-add sec" href="https://apps.docusign.com/send/home" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block;margin-left:8px">✍️ Open in DocuSign</a>
+        <div id="lsDocMsg" style="margin-top:10px"></div>
+        <div id="lsDocList" style="margin-top:12px"><div class="loado">Loading…</div></div>
+      </div>`;
+    const pick=$('lsDocPick'), fin=$('lsDocFile'); pick.onclick=()=>fin.click();
+    fin.onchange=()=>{ if(fin.files[0]) uploadListingDoc(id, fin.files[0]); fin.value=''; };
+    loadListingDocs(id);
+  }
+  async function loadListingDocs(pid){
+    const el=$('lsDocList'); if(!el) return;
+    const { data, error } = await sb.from('listing_documents').select('*').eq('property_id',pid).order('created_at',{ascending:false});
+    if(error){ el.innerHTML=`<div class="empty" style="padding:12px 0">${esc(error.message)}</div>`; return; }
+    if(!data||!data.length){ el.innerHTML=`<div class="empty" style="padding:12px 0">No documents yet.</div>`; return; }
+    el.innerHTML=data.map(d=>`<div class="doc-row"><div class="doc-ic">📄</div><div class="doc-meta"><b>${esc(d.name)}</b><span>${d.size?Math.round(d.size/1024)+' KB · ':''}${new Date(d.created_at).toLocaleDateString()}</span></div><button class="doc-btn" type="button" onclick="viewAgentDoc('${esc(d.path)}')">View</button><button class="doc-btn del" type="button" onclick="deleteListingDoc('${d.id}','${pid}')">Delete</button></div>`).join('');
+  }
+  async function uploadListingDoc(pid, file){
+    const msg=$('lsDocMsg'); if(!companyId){ msg.innerHTML=`<div class="msg err">No brokerage linked.</div>`; return; }
+    msg.innerHTML=`<div class="loado">Uploading ${esc(file.name)}…</div>`;
+    const safe=file.name.replace(/[^a-zA-Z0-9._-]/g,'_');
+    const path=`${companyId}/listing/${pid}/${Date.now()}-${safe}`;
+    const { error: upErr } = await sb.storage.from('documents').upload(path, file, { contentType:file.type||'application/octet-stream', upsert:false });
+    if(upErr){ msg.innerHTML=`<div class="msg err">${upErr.message}</div>`; return; }
+    const { error: insErr } = await sb.from('listing_documents').insert({ company_id:companyId, property_id:pid, name:file.name, path, size:file.size, mime:file.type });
+    if(insErr){ msg.innerHTML=`<div class="msg err">${insErr.message}</div>`; return; }
+    msg.innerHTML=`<div class="msg ok">Uploaded.</div>`; loadListingDocs(pid);
+  }
+  async function deleteListingDoc(id, pid){ if(!confirm('Delete this document? This cannot be undone.')) return; const { data:d } = await sb.from('listing_documents').select('path').eq('id',id).single(); if(d&&d.path) await sb.storage.from('documents').remove([d.path]); await sb.from('listing_documents').delete().eq('id',id); loadListingDocs(pid); }
 
   boot();
 </script>
