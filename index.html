@@ -214,7 +214,7 @@
   const badgeClass = s => ({'Submitted':'sub','Under Review':'rev','Approved':'app','Needs Attention':'att'}[s]||'sub');
 
   const FORMS = {
-    leads: [ {n:'name',l:'Name',req:1},{n:'email',l:'Email'},{n:'phone',l:'Phone'},{n:'source',l:'Source'},
+    leads: [ {n:'name',l:'Name',req:1},{n:'email',l:'Email'},{n:'phone',l:'Phone'},{n:'source',l:'Source / Platform',list:['Website','Land.com','LandBrokerMLS','LoopNet','Crexi','Zillow','Realtor.com','Facebook','Referral','Walk-in','Phone call','Sign call','Open house','Other']},
       {n:'status',l:'Status',opts:['New','Contacted','Qualified','Nurturing','Under Contract','Closed','Lost']},
       {n:'interest',l:'Interest'},{n:'deal_value',l:'Deal value ($)',type:'number'},{n:'area',l:'Area'},{n:'notes',l:'Notes',ta:1} ],
     contacts: [ {n:'name',l:'Name',req:1},{n:'type',l:'Type'},{n:'market',l:'Market'},{n:'email',l:'Email'},{n:'phone',l:'Phone'},{n:'notes',l:'Notes',ta:1} ],
@@ -331,6 +331,8 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
     companyId = comp ? comp.id : null;
     const { data: myAgent } = await sb.from('agents').select('id').eq('profile_id', user.id).maybeSingle();
     agentId = myAgent ? myAgent.id : null;
+    window.__agentsList = [];
+    if (profile.tier !== 'agent') { const { data: al } = await sb.from('agents').select('id,name').order('name'); window.__agentsList = al || []; }
     $('login').classList.add('hidden'); $('app').classList.remove('hidden');
     $('whoami').textContent = (profile.full_name || profile.email || '');
     $('tierPill').textContent = TIERS[profile.tier] || 'Agent';
@@ -377,9 +379,13 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
       <input type="file" id="mlsFile" accept=".pdf" style="display:none">
       <button class="btn-add sec" type="button" id="mlsImportBtn" style="margin-bottom:12px">📄 Import from MLS sheet (PDF)</button>
       <div id="mlsMsg" style="margin-bottom:8px"></div>` : '';
-    $('modalBody').innerHTML = importBlock + fields.map(f => {
+    const assignBlock = (table==='leads' && (window.__agentsList||[]).length)
+      ? `<label>Assign to realtor</label><select id="f_assign_agent"><option value="">— Unassigned —</option>${window.__agentsList.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select>`
+      : '';
+    $('modalBody').innerHTML = importBlock + assignBlock + fields.map(f => {
       const id = 'f_' + f.n;
       if (f.opts) return `<label>${f.l}${f.req?' *':''}</label><select id="${id}"><option value="">—</option>${f.opts.map(o=>`<option>${o}</option>`).join('')}</select>`;
+      if (f.list) return `<label>${f.l}${f.req?' *':''}</label><input id="${id}" list="dl_${f.n}" type="text" autocomplete="off" placeholder="Pick or type…"><datalist id="dl_${f.n}">${f.list.map(o=>`<option value="${esc(o)}"></option>`).join('')}</datalist>`;
       if (f.ta)   return `<label>${f.l}${f.req?' *':''}</label><textarea id="${id}"></textarea>`;
       return `<label>${f.l}${f.req?' *':''}</label><input id="${id}" type="${f.type||'text'}">`;
     }).join('') + (table==='properties' ? `<div style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px"><label>Additional fields (add any extra info)</label><div id="customFields"></div><button class="btn-add sec" type="button" onclick="addCustomRow()" style="margin-top:6px">+ Add field</button></div>` : '');
@@ -392,6 +398,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
     if (existing) {
       fields.forEach(f => { const el = $('f_' + f.n); if (el && existing[f.n] != null) el.value = existing[f.n]; });
       if (table === 'properties' && existing.custom_fields) { Object.entries(existing.custom_fields).forEach(([k,v]) => addCustomRow(k, v)); }
+      const _a = $('f_assign_agent'); if (_a && existing.agent_id) _a.value = existing.agent_id;
     }
     $('saveBtn').onclick = () => saveRecord(table, existing);
     $('modal').classList.remove('hidden');
@@ -485,6 +492,8 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
       else if (existing) { row[f.n] = null; }
     }
     if (!existing && ['leads','properties','contacts','buyers','sellers'].includes(table)) row.agent_id = agentId;
+    const _asg = $('f_assign_agent');
+    if (table === 'leads' && _asg) row.agent_id = _asg.value || null;
     if (table === 'properties') { const cf={}; document.querySelectorAll('#customFields > div').forEach(d=>{ const nm=(d.querySelector('.cf-name')||{}).value||''; const vv=(d.querySelector('.cf-val')||{}).value||''; if(nm.trim()) cf[nm.trim()]=vv.trim(); }); if(Object.keys(cf).length) row.custom_fields=cf; else if(existing) row.custom_fields=null; }
     if (!existing && table === 'calendar_events') row.owner_id = userId;
     $('modalMsg').innerHTML = '<div class="loado">Saving…</div>';
