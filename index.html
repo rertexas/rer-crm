@@ -175,6 +175,7 @@
     <nav class="nav" id="nav"></nav>
     <div class="sb-foot">
       <div id="whoami">—</div>
+      <button id="pwChangeBtn" type="button" style="margin-bottom:6px">Change password</button>
       <button id="signoutBtn">Sign out</button>
     </div>
   </aside>
@@ -205,7 +206,7 @@
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   const authMsg = (t, ok) => { $('authMsg').innerHTML = t ? `<div class="msg ${ok?'ok':'err'}">${t}</div>` : ''; };
-  let profile = null, companyId = null, userId = null, curView = 'dashboard';
+  let profile = null, companyId = null, userId = null, agentId = null, curView = 'dashboard';
 
   const TIERS = {owner:'Owner', main_admin:'Main Admin', admin:'Admin', agent:'Agent'};
   const SING = {leads:'Lead', contacts:'Contact', buyers:'Buyer', sellers:'Seller', properties:'Listing', tasks:'Task', calendar_events:'Event'};
@@ -244,14 +245,14 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
       {v:'compliance',t:'Transactions',special:'compliance'},
     ]},
     {label:'Money', items:[
-      {v:'commission',t:'Commission',special:'commission'},
+      {v:'commission',t:'Commission',special:'commission',boAdmin:true},
       {v:'accounting',t:'Accounting',special:'accounting',boAdmin:true},
     ]},
     {label:'Work', items:[
       {v:'calendar',t:'Calendar',special:'calendar'},
       {v:'tasks',t:'Tasks',tbl:'tasks',cols:['title','status','priority','due_date']},
       {v:'marketing',t:'Marketing',special:'marketing'},
-      {v:'reports',t:'Reports',special:'reports'},
+      {v:'reports',t:'Reports',special:'reports',boAdmin:true},
     ]},
     {label:'Company', items:[
       {v:'directory',t:'Directory',special:'directory'},
@@ -284,6 +285,16 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
     else authMsg('Account created! Ask Chana or Lindsay to approve your access, then sign in.', true);
   };
   $('signoutBtn').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+  $('pwChangeBtn').onclick = async () => {
+    const p1 = prompt('Enter a new password (at least 6 characters):');
+    if(p1===null) return;
+    if(!p1 || p1.length < 6){ alert('Password must be at least 6 characters.'); return; }
+    const p2 = prompt('Re-enter the new password to confirm:');
+    if(p2===null) return;
+    if(p1!==p2){ alert('Passwords did not match. Nothing was changed.'); return; }
+    const { error } = await sb.auth.updateUser({ password: p1 });
+    alert(error ? ('Could not change password: ' + error.message) : 'Password updated. Use your new password next time you sign in.');
+  };
   $('pwToggle').onclick = () => { const p=$('password'); const show=p.type==='password'; p.type=show?'text':'password'; $('pwToggle').textContent=show?'Hide':'Show'; };
   $('resetBtn').onclick = async () => {
     const em=$('email').value.trim();
@@ -318,6 +329,8 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
     profile = prof || { email: user.email, tier: 'agent', full_name: user.email };
     const { data: comp } = await sb.from('companies').select('id').limit(1).maybeSingle();
     companyId = comp ? comp.id : null;
+    const { data: myAgent } = await sb.from('agents').select('id').eq('profile_id', user.id).maybeSingle();
+    agentId = myAgent ? myAgent.id : null;
     $('login').classList.add('hidden'); $('app').classList.remove('hidden');
     $('whoami').textContent = (profile.full_name || profile.email || '');
     $('tierPill').textContent = TIERS[profile.tier] || 'Agent';
@@ -471,7 +484,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
       else if (f.req) { $('modalMsg').innerHTML = `<div class="msg err">${f.l} is required.</div>`; return; }
       else if (existing) { row[f.n] = null; }
     }
-    if (!existing && (table === 'leads' || table === 'properties')) row.agent_id = userId;
+    if (!existing && ['leads','properties','contacts','buyers','sellers'].includes(table)) row.agent_id = agentId;
     if (table === 'properties') { const cf={}; document.querySelectorAll('#customFields > div').forEach(d=>{ const nm=(d.querySelector('.cf-name')||{}).value||''; const vv=(d.querySelector('.cf-val')||{}).value||''; if(nm.trim()) cf[nm.trim()]=vv.trim(); }); if(Object.keys(cf).length) row.custom_fields=cf; else if(existing) row.custom_fields=null; }
     if (!existing && table === 'calendar_events') row.owner_id = userId;
     $('modalMsg').innerHTML = '<div class="loado">Saving…</div>';
@@ -596,7 +609,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
     if(!type){ $('modalMsg').innerHTML = `<div class="msg err">Pick a transaction type.</div>`; return; }
     if(!deal){ $('modalMsg').innerHTML = `<div class="msg err">Enter a deal name.</div>`; return; }
     $('modalMsg').innerHTML = '<div class="loado">Creating…</div>';
-    const { data, error } = await sb.from('compliance_files').insert({ company_id:companyId, agent_id:userId, type, deal, status:'Submitted', items:{} }).select('id').single();
+    const { data, error } = await sb.from('compliance_files').insert({ company_id:companyId, agent_id:agentId, type, deal, status:'Submitted', items:{} }).select('id').single();
     if(error){ $('modalMsg').innerHTML = `<div class="msg err">${error.message}</div>`; return; }
     closeModal();
     openComplianceFile(data.id);
@@ -922,8 +935,8 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
   async function renderCommission(body){
     body.innerHTML = '<div class="loado">Building commission report…</div>';
     const money = n => '$' + (Number(n)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
-    const { data: people } = await sb.from('profiles').select('id,full_name,email');
-    const nameOf = id => { const p=(people||[]).find(x=>x.id===id); return p?(p.full_name||p.email):'—'; };
+    const { data: agList } = await sb.from('agents').select('id,name');
+    const nameOf = id => { const a=(agList||[]).find(x=>x.id===id); return a?(a.name||'—'):'—'; };
     const { data: cf, error } = await sb.from('compliance_files').select('agent_id,items,status');
     if(error){ body.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
     const byAgent={}; const g={deals:0,sales:0,full:0,realtor:0,brokerage:0};
@@ -1086,6 +1099,8 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
     body.innerHTML='<div class="loado">Building reports…</div>';
     const { data: people } = await sb.from('profiles').select('id,full_name,email,tier');
     const nameOf = id => { const p=(people||[]).find(x=>x.id===id); return p?(p.full_name||p.email):'—'; };
+    const { data: agList } = await sb.from('agents').select('id,name');
+    const agNameOf = id => { const a=(agList||[]).find(x=>x.id===id); return a?(a.name||'—'):'—'; };
     const { data: af, error: afErr } = await sb.from('agent_file').select('*');
     let licHtml;
     if(afErr){ licHtml=`<div class="note"><b>One-time setup needed:</b> run <b>agent-file-setup.sql</b> in Supabase to enable this report. (${esc(afErr.message)})</div>`; }
@@ -1105,7 +1120,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
       (lp||[]).forEach(p=>{ bump(p.agent_id).listings++; });
       const keys=Object.keys(counts).sort((a,b)=>(counts[b].total+counts[b].listings)-(counts[a].total+counts[a].listings));
       if(!keys.length){ prodHtml='<div class="empty">No transactions or listings yet.</div>'; }
-      else prodHtml=`<div class="tablewrap"><table><thead><tr><th>Realtor</th><th>Transactions</th><th>Approved</th><th>Listings</th></tr></thead><tbody>${keys.map(k=>`<tr><td>${k==='unassigned'?'<span style="color:var(--muted)">Unassigned</span>':esc(nameOf(k))}</td><td><b>${counts[k].total}</b></td><td>${counts[k].approved}</td><td>${counts[k].listings}</td></tr>`).join('')}</tbody></table></div>`;
+      else prodHtml=`<div class="tablewrap"><table><thead><tr><th>Realtor</th><th>Transactions</th><th>Approved</th><th>Listings</th></tr></thead><tbody>${keys.map(k=>`<tr><td>${k==='unassigned'?'<span style="color:var(--muted)">Unassigned</span>':esc(agNameOf(k))}</td><td><b>${counts[k].total}</b></td><td>${counts[k].approved}</td><td>${counts[k].listings}</td></tr>`).join('')}</tbody></table></div>`;
     }
     body.innerHTML=`
       <div class="panel"><h3>Licenses &amp; commission splits</h3>
