@@ -244,8 +244,8 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
       {v:'compliance',t:'Transactions',special:'compliance'},
     ]},
     {label:'Money', items:[
-      {v:'commission',t:'Commission',special:'stub',desc:'Commission structures per agent, splits, and amount-due tracking pulled from each closed transaction.'},
-      {v:'accounting',t:'Accounting',special:'stub',desc:'Brokerage ledger, invoicing, and payment tracking — the finance back office.'},
+      {v:'commission',t:'Commission',special:'commission'},
+      {v:'accounting',t:'Accounting',special:'accounting',boAdmin:true},
     ]},
     {label:'Work', items:[
       {v:'calendar',t:'Calendar',special:'calendar'},
@@ -344,6 +344,8 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
       if (m.special === 'agentfile') return renderAgentFile(body);
       if (m.special === 'reports')   return renderReports(body);
       if (m.special === 'marketing') return renderMarketing(body);
+      if (m.special === 'commission')return renderCommission(body);
+      if (m.special === 'accounting')return renderAccounting(body);
       if (m.special === 'stub')      return renderStub(body, m);
       return renderTable(body, m);
     } catch (e) { body.innerHTML = `<div class="msg err">${e.message}</div>`; }
@@ -354,9 +356,9 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
   }
 
   // ---- Add form (modal) ----
-  function openAddForm(table){
+  function openAddForm(table, existing){
     const fields = FORMS[table]; if(!fields) return;
-    $('modalTitle').textContent = 'Add ' + (SING[table] || 'record');
+    $('modalTitle').textContent = (existing?'Edit ':'Add ') + (SING[table] || 'record');
     const importBlock = (table === 'properties') ? `
       <div class="note" style="margin-bottom:10px">Have an MLS sheet? <b>Import the PDF</b> to auto-fill these fields — then review and Save.</div>
       <input type="file" id="mlsFile" accept=".pdf" style="display:none">
@@ -374,7 +376,11 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
       mb.onclick = () => mf.click();
       mf.onchange = () => { if(mf.files[0]) importMls(mf.files[0]); mf.value=''; };
     }
-    $('saveBtn').onclick = () => saveRecord(table);
+    if (existing) {
+      fields.forEach(f => { const el = $('f_' + f.n); if (el && existing[f.n] != null) el.value = existing[f.n]; });
+      if (table === 'properties' && existing.custom_fields) { Object.entries(existing.custom_fields).forEach(([k,v]) => addCustomRow(k, v)); }
+    }
+    $('saveBtn').onclick = () => saveRecord(table, existing);
     $('modal').classList.remove('hidden');
   }
 
@@ -455,22 +461,30 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
     c.appendChild(d);
   }
   function closeModal(){ $('modal').classList.add('hidden'); }
-  async function saveRecord(table){
+  async function saveRecord(table, existing){
     if(!companyId){ $('modalMsg').innerHTML = `<div class="msg err">No brokerage linked to your account — ask an admin.</div>`; return; }
     const fields = FORMS[table];
-    const row = { company_id: companyId };
+    const row = existing ? {} : { company_id: companyId };
     for (const f of fields) {
       const el = $('f_' + f.n); let v = el ? el.value.trim() : '';
       if (v !== '') { row[f.n] = (f.type === 'number') ? Number(v) : v; }
       else if (f.req) { $('modalMsg').innerHTML = `<div class="msg err">${f.l} is required.</div>`; return; }
+      else if (existing) { row[f.n] = null; }
     }
-    if (table === 'leads' || table === 'properties') row.agent_id = userId;
-    if (table === 'properties') { const cf={}; document.querySelectorAll('#customFields > div').forEach(d=>{ const nm=(d.querySelector('.cf-name')||{}).value||''; const vv=(d.querySelector('.cf-val')||{}).value||''; if(nm.trim()) cf[nm.trim()]=vv.trim(); }); if(Object.keys(cf).length) row.custom_fields=cf; }
-    if (table === 'calendar_events') row.owner_id = userId;
+    if (!existing && (table === 'leads' || table === 'properties')) row.agent_id = userId;
+    if (table === 'properties') { const cf={}; document.querySelectorAll('#customFields > div').forEach(d=>{ const nm=(d.querySelector('.cf-name')||{}).value||''; const vv=(d.querySelector('.cf-val')||{}).value||''; if(nm.trim()) cf[nm.trim()]=vv.trim(); }); if(Object.keys(cf).length) row.custom_fields=cf; else if(existing) row.custom_fields=null; }
+    if (!existing && table === 'calendar_events') row.owner_id = userId;
     $('modalMsg').innerHTML = '<div class="loado">Saving…</div>';
-    const { error } = await sb.from(table).insert(row);
+    const { error } = existing ? await sb.from(table).update(row).eq('id', existing.id) : await sb.from(table).insert(row);
     if (error) { $('modalMsg').innerHTML = `<div class="msg err">${error.message}</div>`; return; }
     closeModal();
+    renderView(curView);
+  }
+  function editRow(table, id){ const r = (window.__rowCache && window.__rowCache[table]) ? window.__rowCache[table][id] : null; if(r) openAddForm(table, r); }
+  async function deleteRecord(table, id){
+    if(!confirm('Delete this record? This cannot be undone.')) return;
+    const { error } = await sb.from(table).delete().eq('id', id);
+    if(error){ alert(error.message); return; }
     renderView(curView);
   }
 
@@ -510,8 +524,10 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
     const bar = addBar(table);
     if (error) { body.innerHTML = bar + `<div class="msg err">${error.message}</div>`; return; }
     if (!data || !data.length) { body.innerHTML = bar + `<div class="panel"><div class="empty">Nothing here yet.${FORMS[table]?' Click <b>+ Add</b> to create your first record.':''}</div></div>`; return; }
-    const head = cols.map(c => `<th>${c.replace(/_/g,' ')}</th>`).join('');
-    const rows = data.map(r => `<tr>${cols.map(c => `<td>${r[c] ?? '—'}</td>`).join('')}</tr>`).join('');
+    const editable = !!FORMS[table] && !m.boAdmin;
+    window.__rowCache = window.__rowCache || {}; window.__rowCache[table] = {}; data.forEach(r => window.__rowCache[table][r.id] = r);
+    const head = cols.map(c => `<th>${c.replace(/_/g,' ')}</th>`).join('') + (editable ? '<th></th>' : '');
+    const rows = data.map(r => `<tr>${cols.map(c => `<td>${r[c] ?? '—'}</td>`).join('')}${editable ? `<td style="white-space:nowrap;text-align:right"><button class="doc-btn" type="button" onclick="editRow('${table}','${r.id}')">Edit</button> <button class="doc-btn del" type="button" onclick="deleteRecord('${table}','${r.id}')">Delete</button></td>` : ''}</tr>`).join('');
     body.innerHTML = bar + `<div class="panel"><div class="tablewrap"><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
   }
 
@@ -889,6 +905,90 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
 
   function renderStub(body, m) {
     body.innerHTML = `<div class="panel"><h3>${m.t}</h3><p>${m.desc||''}</p><p style="margin-top:10px"><span class="tag">Set up — configuration next</span> This module is part of the app and ready to be built out next.</p></div>`;
+  }
+
+  // ===== Commission rollup =====
+  function calcCommission(c){
+    const n = v => { const x = parseFloat(v); return isNaN(x) ? 0 : x; };
+    const S=n(c.sales), r1=n(c.rate), r2=n(c.refRate), split=n(c.split), flat=n(c.flat);
+    const refBy = c.refBy || 'Off the top (both)';
+    const full = S*r1/100, referral = full*r2/100, afterRef = full - referral;
+    let realtor=0, brokerage=0;
+    if(refBy==='Off the top (both)'){ realtor = flat>0?flat:afterRef*split/100; brokerage = afterRef - realtor; }
+    else if(refBy==="Realtor's side"){ const rg = flat>0?flat:full*split/100; realtor = rg - referral; brokerage = full - rg; }
+    else { const rs = flat>0?flat:full*split/100; realtor = rs; brokerage = full - rs - referral; }
+    return { sales:S, full, referral, realtor, brokerage };
+  }
+  async function renderCommission(body){
+    body.innerHTML = '<div class="loado">Building commission report…</div>';
+    const money = n => '$' + (Number(n)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+    const { data: people } = await sb.from('profiles').select('id,full_name,email');
+    const nameOf = id => { const p=(people||[]).find(x=>x.id===id); return p?(p.full_name||p.email):'—'; };
+    const { data: cf, error } = await sb.from('compliance_files').select('agent_id,items,status');
+    if(error){ body.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
+    const byAgent={}; const g={deals:0,sales:0,full:0,realtor:0,brokerage:0};
+    (cf||[]).forEach(f=>{
+      const c = (f.items && f.items.__commission) ? f.items.__commission : null;
+      if(!c || !(c.sales || c.flat)) return;
+      const r = calcCommission(c), k = f.agent_id || 'unassigned';
+      const a = byAgent[k] = byAgent[k] || {deals:0,sales:0,full:0,realtor:0,brokerage:0};
+      a.deals++; a.sales+=r.sales; a.full+=r.full; a.realtor+=r.realtor; a.brokerage+=r.brokerage;
+      g.deals++; g.sales+=r.sales; g.full+=r.full; g.realtor+=r.realtor; g.brokerage+=r.brokerage;
+    });
+    const keys = Object.keys(byAgent).sort((a,b)=>byAgent[b].brokerage-byAgent[a].brokerage);
+    let inner;
+    if(!keys.length){ inner = '<div class="empty">No commission data yet. Open a <b>Transaction</b>, fill in its <b>Commission breakdown</b>, and Save — totals roll up here.</div>'; }
+    else {
+      const rows = keys.map(k=>{ const a=byAgent[k]; return `<tr><td>${k==='unassigned'?'<span style="color:var(--muted)">Unassigned</span>':esc(nameOf(k))}</td><td>${a.deals}</td><td>${money(a.sales)}</td><td>${money(a.full)}</td><td>${money(a.realtor)}</td><td><b>${money(a.brokerage)}</b></td></tr>`; }).join('');
+      inner = `<div class="tablewrap"><table><thead><tr><th>Realtor</th><th>Deals</th><th>Sales volume</th><th>Full commission</th><th>To realtor</th><th>To brokerage</th></tr></thead><tbody>${rows}<tr style="border-top:2px solid var(--line)"><td><b>TOTAL</b></td><td><b>${g.deals}</b></td><td><b>${money(g.sales)}</b></td><td><b>${money(g.full)}</b></td><td><b>${money(g.realtor)}</b></td><td><b>${money(g.brokerage)}</b></td></tr></tbody></table></div>`;
+    }
+    body.innerHTML = `<div class="panel"><h3>Commission rollup</h3><p style="color:var(--muted);font-size:13px;margin-bottom:10px">Totals from each transaction's saved Commission breakdown. ${profile.tier==='agent'?'Shows your own transactions.':'Whole brokerage.'}</p>${inner}</div>`;
+  }
+
+  // ===== Accounting (brokerage ledger — back office only) =====
+  async function renderAccounting(body){
+    const money = n => '$' + (Number(n)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+    body.innerHTML = '<div class="loado">Loading ledger…</div>';
+    const { data, error } = await sb.from('ledger_entries').select('*').order('entry_date',{ascending:false}).limit(500);
+    if(error){ body.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
+    let inc=0, exp=0; (data||[]).forEach(e=>{ const amt=Number(e.amount)||0; if(e.kind==='income') inc+=amt; else exp+=amt; });
+    const net = inc - exp;
+    const rows = (data||[]).map(e=>`<tr><td>${esc(e.entry_date||'—')}</td><td><span class="badge ${e.kind==='income'?'app':'att'}">${e.kind==='income'?'Income':'Expense'}</span></td><td>${esc(e.category||'—')}</td><td>${esc(e.description||'—')}</td><td style="text-align:right">${money(e.amount)}</td><td style="text-align:right"><button class="doc-btn del" type="button" onclick="deleteLedger('${e.id}')">Delete</button></td></tr>`).join('');
+    body.innerHTML = `
+      <div class="stats">
+        <div class="stat"><div class="k">Income</div><div class="v">${money(inc)}</div></div>
+        <div class="stat"><div class="k">Expenses</div><div class="v">${money(exp)}</div></div>
+        <div class="stat"><div class="k">Net</div><div class="v">${money(net)}</div></div>
+      </div>
+      <div class="panel"><h3>Add entry</h3>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div><label>Date</label><input id="le_date" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
+          <div><label>Type</label><select id="le_kind"><option value="expense">Expense</option><option value="income">Income</option></select></div>
+          <div><label>Category</label><input id="le_cat" placeholder="e.g. Commission, Rent, Marketing"></div>
+          <div><label>Amount ($)</label><input id="le_amt" type="number" step="0.01"></div>
+        </div>
+        <label style="display:block;margin-top:10px">Description</label><input id="le_desc" placeholder="Optional note">
+        <div id="le_msg" style="margin-top:8px"></div>
+        <button class="btn" id="le_save" type="button" style="margin-top:12px">Add entry</button>
+      </div>
+      <div class="panel"><h3>Ledger</h3>${(data&&data.length)?`<div class="tablewrap"><table><thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Description</th><th style="text-align:right">Amount</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`:'<div class="empty">No entries yet. Add income and expenses above.</div>'}</div>`;
+    const sv = $('le_save'); if(sv) sv.onclick = saveLedger;
+  }
+  async function saveLedger(){
+    const msg = $('le_msg');
+    if(!companyId){ msg.innerHTML = '<div class="msg err">No brokerage linked to your account.</div>'; return; }
+    const amt = parseFloat($('le_amt').value);
+    if(isNaN(amt)){ msg.innerHTML = '<div class="msg err">Enter an amount.</div>'; return; }
+    msg.innerHTML = '<div class="loado">Saving…</div>';
+    const { error } = await sb.from('ledger_entries').insert({ company_id:companyId, entry_date:$('le_date').value||null, kind:$('le_kind').value, category:$('le_cat').value.trim()||null, description:$('le_desc').value.trim()||null, amount:amt, created_by:userId });
+    if(error){ msg.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
+    renderView('accounting');
+  }
+  async function deleteLedger(id){
+    if(!confirm('Delete this entry? This cannot be undone.')) return;
+    const { error } = await sb.from('ledger_entries').delete().eq('id', id);
+    if(error){ alert(error.message); return; }
+    renderView('accounting');
   }
 
   // ===== Agent File (private per-realtor) + Reports =====
