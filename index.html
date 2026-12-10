@@ -240,8 +240,10 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
       {v:'buyers',t:'Buyers',tbl:'buyers',cols:['name','email','phone','market']},
       {v:'sellers',t:'Sellers',tbl:'sellers',cols:['name','email','phone','market']},
     ]},
-    {label:'Deals', items:[
+    {label:'Listings', items:[
       {v:'listings',t:'Listings',special:'listings'},
+    ]},
+    {label:'Deals', items:[
       {v:'compliance',t:'Transactions',special:'compliance'},
     ]},
     {label:'Money', items:[
