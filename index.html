@@ -516,6 +516,24 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const [leads, props, compl, types, contacts, tasks] = await Promise.all(
       ['leads','properties','compliance_files','transaction_types','contacts','tasks'].map(count));
     const isAgent = profile.tier === 'agent';
+    let capCard='';
+    if(isAgent && typeof agentId!=='undefined' && agentId){
+      try{
+        const yr=new Date().getFullYear();
+        const { data: me } = await sb.from('agents').select('cap_amount,split_pct').eq('id',agentId).maybeSingle();
+        const cap=Number(me&&me.cap_amount)||0;
+        const { data: mycf } = await sb.from('compliance_files').select('items,created_at');
+        let ytd=0;
+        (mycf||[]).forEach(f=>{ const c=(f.items&&f.items.__commission)?f.items.__commission:null; if(!c||!(c.sales||c.flat))return; const cd=c.close||(f.items.__details&&f.items.__details.end)||f.created_at; if(!cd||new Date(cd).getFullYear()!==yr)return; ytd+=calcCommission(c).brokerage; });
+        const money=n=>'$'+(Number(n)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+        if(cap>0){
+          const capped=ytd>=cap, rem=Math.max(0,cap-ytd), pct=Math.min(100,Math.round(ytd/cap*100));
+          capCard=`<div class="panel"><h3>Your cap progress — ${yr}</h3>`+(capped
+            ? `<p style="font-size:15px"><span class="badge app">CAPPED — 100%</span> You've reached your ${money(cap)} cap — you keep <b>100%</b> of your commission for the rest of ${yr}.</p>`
+            : `<p style="font-size:15px"><b>${money(ytd)}</b> of <b>${money(cap)}</b> to the brokerage this year — <b>${money(rem)}</b> to go (${pct}%).</p><div class="prog"><i style="width:${pct}%"></i></div>`)+`</div>`;
+        }
+      }catch(e){}
+    }
     body.innerHTML = `
       <div class="stats">
         <div class="stat"><div class="k">${isAgent?'My Leads':'Leads'}</div><div class="v">${leads}</div></div>
@@ -525,6 +543,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
         <div class="stat"><div class="k">Open Tasks</div><div class="v">${tasks}</div></div>
         <div class="stat"><div class="k">Transaction Types</div><div class="v">${types}</div></div>
       </div>
+      ${capCard}
       <div class="panel">
         <h3>Welcome, ${profile.full_name || profile.email || 'there'} 👋</h3>
         <p>You're signed in to the live Real Estate Ranch CRM as <b>${TIERS[profile.tier]||'Agent'}</b>. Every number and list here comes straight from your database and respects your access level — ${isAgent?'you see your own leads, listings and compliance':'you see the whole brokerage'}. Use the menu on the left, and the <b>+ Add</b> button on each screen to create records.</p>
