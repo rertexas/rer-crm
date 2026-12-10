@@ -645,7 +645,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
       if(!byPhase[p].length) return;
       const pdone = byPhase[p].filter(fn=>items[fn]).length;
       phasesHtml += `<div class="cl-phase"><h4>${PHASE_NAMES[p]} — ${pdone}/${byPhase[p].length}</h4>` +
-        byPhase[p].map(fn => `<label class="cl-item ${items[fn]?'done':''}"><input type="checkbox" class="cl-check" data-form="${esc(fn)}" ${items[fn]?'checked':''}><span>${esc(fn)}</span></label>`).join('') +
+        byPhase[p].map(fn => `<label class="cl-item ${items[fn]?'done':''}"><input type="checkbox" class="cl-check" data-form="${esc(fn)}" ${items[fn]?'checked':''}><span>${esc(fn)}</span><button type="button" onclick="showFormHint(this)" data-hint-form="${esc(fn)}" title="What is this form?" style="margin-left:8px;background:none;border:1px solid #ccc;border-radius:50%;width:18px;height:18px;line-height:1;font-size:11px;color:#C08A24;cursor:pointer;flex:none">?</button></label>`).join('') +
         `</div>`;
     });
     if(!forms.length) phasesHtml = `<div class="empty">No form list found for "${esc(f.type)}". You can still track its status above.</div>`;
@@ -725,6 +725,51 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type',opts:['Land',
     if(error){ el.innerHTML = `<div class="msg err">${error.message}</div>`; return; }
     if(!data || !data.length){ el.innerHTML = `<div class="empty" style="padding:12px 0">No documents uploaded yet.</div>`; return; }
     el.innerHTML = data.map(d => `<div class="doc-row"><div class="doc-ic">📄</div><div class="doc-meta"><b>${esc(d.name)}</b><span>${d.size?Math.round(d.size/1024)+' KB · ':''}${new Date(d.created_at).toLocaleDateString()}</span></div><button class="doc-btn" type="button" onclick="viewDoc('${esc(d.path)}')">View</button><button class="doc-btn del" type="button" onclick="deleteDoc('${d.id}',this)">Delete</button></div>`).join('');
+  }
+  const FORM_HINTS=[
+    [/IABS|information about broker/i,"TREC Information About Brokerage Services. Give it at your first substantive communication about a property, and turn in the acknowledged copy. (Phase 1)"],
+    [/buyer.?s rep|buyer.?tenant|representation agreement/i,"Buyer/Tenant Representation Agreement — sets your agency and how you get paid. Turn in the signed agreement at the start. (Phase 1)"],
+    [/listing agreement|right to sell|right to lease|listing agreem/i,"The signed listing/lease-listing agreement that lets the brokerage market the property and sets the commission. Needed to open a listing. (Phase 1)"],
+    [/one to four|1-4 family|residential contract|resale/i,"TREC One to Four Family Residential Contract (Resale) — the executed sales contract. Turn in the fully signed copy, all pages. (Phase 2)"],
+    [/farm.?and.?ranch|farm & ranch/i,"TREC Farm and Ranch Contract — the executed contract for land/farm/ranch. Turn in the fully signed copy. (Phase 2)"],
+    [/commercial contract/i,"Commercial Contract — the executed commercial purchase contract. Turn in the signed copy with all exhibits. (Phase 2)"],
+    [/seller.?s disclosure/i,"Seller's Disclosure Notice — the seller's condition disclosure. Required for most residential resales; some sales are exempt. Turn in the signed notice."],
+    [/lead.?based paint|lead paint/i,"Lead-Based Paint Disclosure — federally required for homes built before 1978. Turn in the signed disclosure if the home pre-dates 1978."],
+    [/third party financing|financing addendum/i,"Third Party Financing Addendum — used when the buyer gets a loan; sets financing terms and deadlines. Turn in if the deal is financed. (Phase 2)"],
+    [/t-?47|survey/i,"Existing survey and the T-47 Residential Real Property Affidavit. Turn in both so the title company can use the existing survey. (Phase 2/3)"],
+    [/title commitment|title policy/i,"Title commitment (Schedules A/B/C) from the title company. Turn in once received. (Phase 2/3)"],
+    [/closing statement|settlement statement|closing disclosure/i,"Final signed closing/settlement statement from closing. Turn in after the deal funds. (Phase 3)"],
+    [/walk.?through|acceptance form/i,"Buyer's Walk-Through and Acceptance — documents the final walk-through before closing. Turn in the signed form. (Phase 3)"],
+    [/mandatory membership|owners association|property owners/i,"Addendum for Property Subject to Mandatory Membership in a POA/HOA. Turn in if the property is in an HOA."],
+    [/non-?realty/i,"Non-Realty Items Addendum — lists personal property that conveys with the sale. Turn in if any non-realty items are included."],
+    [/option|termination|earnest/i,"Option fee / earnest money receipts and any Notice of Buyer's Termination. Turn in the receipts and any termination notices."],
+    [/cma|comparative market/i,"The Comparative Market Analysis prepared for the listing — supports the list price. Turn in a copy for the file."],
+    [/mls listing|crexi|online platform|copy of the mls/i,"A copy of the active MLS/Crexi/online listing as it was marketed. Turn in a PDF or printout."],
+    [/phase i|phase ii|environmental/i,"Environmental reports (Phase I/II) and any environmental due diligence. Turn in if ordered for a commercial or land deal."],
+    [/compensation|written agreement relied upon/i,"The written compensation/commission agreement you rely on to claim your fee. Turn in the signed agreement."],
+    [/invoice/i,"The commission invoice for the lease. Turn in so back office can process payment."],
+    [/liability insurance|insurance/i,"Copy of the liability insurance required under the lease. Turn in the certificate."],
+    [/move-?in|inspection/i,"Move-in condition / inspection forms for the lease. Turn in the completed inspection."],
+    [/financ|due diligence|rent roll/i,"Financials, rent rolls, and due-diligence documents the deal required. Turn in what the contract or buyer asked for."],
+    [/disclosure/i,"All disclosures that apply to this property (lead-based paint, seller's disclosure, etc.). Turn in each one that applies."],
+    [/addenda|amendment|addendum/i,"Any addenda or amendments that are part of this contract. Turn in every one the contract references. (Phase 2)"]
+  ];
+  function hintFor(n){ for(const h of FORM_HINTS){ if(h[0].test(n)) return h[1]; } return "Turn in this document for the file and check it off once it's uploaded. If you're not sure it applies to this deal, ask back office."; }
+  function showFormHint(btn){
+    const n=btn.getAttribute('data-hint-form')||''; const h=hintFor(n);
+    let o=document.getElementById('hintPop'); if(o)o.remove();
+    o=document.createElement('div'); o.id='hintPop';
+    o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px';
+    const card=document.createElement('div'); card.style.cssText='background:#fff;max-width:440px;width:100%;border-radius:12px;padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.3)';
+    const t=document.createElement('div'); t.style.cssText='font-weight:700;font-size:15px;margin-bottom:8px;color:#161616'; t.textContent=n;
+    const b=document.createElement('div'); b.style.cssText='font-size:14px;line-height:1.5;color:#222'; b.textContent=h;
+    const d=document.createElement('div'); d.style.cssText='font-size:11px;color:#888;margin-top:12px'; d.textContent='General guidance, not legal advice — follow your broker policy.';
+    const bar=document.createElement('div'); bar.style.cssText='text-align:right;margin-top:14px';
+    const ok=document.createElement('button'); ok.type='button'; ok.textContent='Got it'; ok.style.cssText='background:#161616;color:#fff;border:none;border-radius:8px;padding:8px 16px;cursor:pointer';
+    ok.addEventListener('click',()=>o.remove());
+    bar.appendChild(ok); card.appendChild(t); card.appendChild(b); card.appendChild(d); card.appendChild(bar); o.appendChild(card);
+    o.addEventListener('click',e=>{ if(e.target===o)o.remove(); });
+    document.body.appendChild(o);
   }
   async function uploadDoc(cfId, file){
     const msg = $('docUpMsg');
