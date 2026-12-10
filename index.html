@@ -522,9 +522,9 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
         const yr=new Date().getFullYear();
         const { data: me } = await sb.from('agents').select('cap_amount,split_pct').eq('id',agentId).maybeSingle();
         const cap=Number(me&&me.cap_amount)||0;
-        const { data: mycf } = await sb.from('compliance_files').select('items,created_at');
+        const { data: mycf } = await sb.from('compliance_files').select('items,created_at,agent_id');
         let ytd=0;
-        (mycf||[]).forEach(f=>{ const c=(f.items&&f.items.__commission)?f.items.__commission:null; if(!c||!(c.sales||c.flat))return; const cd=c.close||(f.items.__details&&f.items.__details.end)||f.created_at; if(!cd||new Date(cd).getFullYear()!==yr)return; ytd+=calcCommission(c).brokerage; });
+        (mycf||[]).forEach(f=>{ const c=(f.items&&f.items.__commission)?f.items.__commission:null; if(!c||!(c.sales||c.flat))return; const cd=c.close||(f.items.__details&&f.items.__details.end)||f.created_at; if(!cd||new Date(cd).getFullYear()!==yr)return; commissionAllocations(c, f.agent_id).forEach(al=>{ if(al.agentId===agentId) ytd+=al.brokerage; }); });
         const money=n=>'$'+(Number(n)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
         if(cap>0){
           const capped=ytd>=cap, rem=Math.max(0,cap-ytd), pct=Math.min(100,Math.round(ytd/cap*100));
@@ -653,6 +653,10 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const forms = (tt && tt.required_forms) ? tt.required_forms : [];
     const items = f.items || {};
     window.__cf = { id, items };
+    const _c0t = items.__commission || {};
+    window.__cfAgentId = f.agent_id || '';
+    window.__team = Array.isArray(_c0t.team) ? _c0t.team.map(m=>({agentId:m.agentId||'', pct:(m.pct!=null?m.pct:'')})) : [];
+    window.__teamAgents = (window.__agentsList && window.__agentsList.length) ? window.__agentsList : ((await sb.from('agents').select('id,name').order('name')).data || []);
     // group forms by phase
     const byPhase = {1:[],2:[],3:[]};
     forms.forEach(fn => byPhase[phaseOf(fn)].push(fn));
@@ -690,8 +694,14 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
             <option ${c0.refBy==="Realtor's side"?'selected':''}>Realtor's side</option>
             <option ${c0.refBy==="Brokerage's side"?'selected':''}>Brokerage's side</option>
           </select></div>
+          <div><label>Referral paid to (name / brokerage)</label><input id="cm_refTo" value="${esc(c0.refTo||'')}" placeholder="e.g. Jane Smith, ABC Realty"></div>
           <div><label>Realtor split (%)</label><input id="cm_split" type="number" step="0.001" value="${c0.split??''}"></div>
           <div><label>Realtor flat fee ($, optional — overrides split)</label><input id="cm_flat" type="number" step="0.01" value="${c0.flat??''}"></div>
+        </div>
+        <div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">
+          <label style="display:block;margin-bottom:2px"><b>Team split</b> <span style="color:var(--muted);font-weight:400;font-size:12px">— divide the realtor's side between members. Leave empty for 100% to the assigned realtor. Each member's brokerage share counts toward their own cap.</span></label>
+          <div id="cm_team" style="margin-top:8px"></div>
+          <button class="btn-add sec" type="button" id="cmTeamAdd" style="margin-top:8px">+ Add team member</button>
         </div>
         <div id="cm_out" style="margin-top:12px"></div>
         <button class="btn" id="cmSave" style="margin-top:14px">Save details &amp; commission</button>
@@ -711,7 +721,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       <div class="panel"><h3>Document checklist</h3>${phasesHtml}</div>
       ${detailsPanel}
       <div class="panel"><h3>Signed documents</h3>
-        <p style="color:var(--muted);font-size:13px;margin-bottom:12px">Upload the actual PDFs or scans — disclosures, contracts, surveys, title. Only your brokerage can see these.</p>
+        <p style="color:var(--muted);font-size:13px;margin-bottom:12px">Upload the actual PDFs or scans — disclosures, contracts, surveys, title, referral agreements, team-split agreements. Only your brokerage can see these.</p>
         <input type="file" id="docFile" style="display:none" accept=".pdf,.png,.jpg,.jpeg,.webp,.heic,.heif,.doc,.docx,.xls,.xlsx,.txt">
         <button class="btn-add" type="button" id="docPickBtn">+ Upload document</button>
         <a class="btn-add sec" href="https://apps.docusign.com/send/home" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block;margin-left:8px">✍️ Open in DocuSign</a>
@@ -735,6 +745,8 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     }
     ['cm_sales','cm_rate','cm_refRate','cm_split','cm_flat'].forEach(fid=>{ const el=$(fid); if(el) el.oninput=cmCompute; });
     { const rb=$('cm_refBy'); if(rb) rb.onchange=cmCompute; }
+    if($('cmTeamAdd')) $('cmTeamAdd').onclick=cmTeamAdd;
+    cmTeamRender();
     if($('cmSave')){ cmCompute(); $('cmSave').onclick=()=>cmSave(id); }
     loadDocs(id);
   }
@@ -841,20 +853,56 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     else { const rs = flat>0 ? flat : full*split/100; realtor = rs; brokerage = full - rs - referral; }
     const money=n=>'$'+(Number(n)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
     const out=$('cm_out'); if(!out) return;
+    const refTo=($('cm_refTo')||{}).value||'';
+    const t=(window.__team||[]).filter(m=>m&&m.agentId);
+    let teamHtml='';
+    if(t.length){
+      const tot=t.reduce((s,m)=>s+(parseFloat(m.pct)||0),0);
+      const ags=window.__teamAgents||[];
+      const nm=id=>{ const a=ags.find(x=>x.id===id); return a?a.name:'—'; };
+      const warn=Math.abs(tot-100)>0.01?`<div style="color:#b45309;font-size:12px;margin:6px 0">Team percentages add up to ${tot}% (not 100%) — shares are prorated to 100%.</div>`:'';
+      const rows=t.map(m=>{ const p=tot?(parseFloat(m.pct)||0)/tot:0; return `<tr><td>${esc(nm(m.agentId))}</td><td>${(parseFloat(m.pct)||0)}%</td><td>${money(realtor*p)}</td><td>${money(brokerage*p)}</td></tr>`; }).join('');
+      teamHtml=`${warn}<div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Team member</th><th>Share</th><th>Realtor-side pay</th><th>Counts to their cap</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    }
     out.innerHTML=`<div class="tablewrap"><table>
       <tr><th style="text-transform:none">Full commission</th><td>${money(full)}</td></tr>
-      <tr><th style="text-transform:none">Referral fee</th><td>${money(referral)}</td></tr>
+      <tr><th style="text-transform:none">Referral fee${refTo?` <span style="font-weight:400;color:var(--muted)">→ ${esc(refTo)}</span>`:''}</th><td>${money(referral)}</td></tr>
       <tr><th style="text-transform:none">Commission after referral</th><td>${money(afterRef)}</td></tr>
       <tr><th style="text-transform:none">Amount due to realtor</th><td><b>${money(realtor)}</b></td></tr>
       <tr><th style="text-transform:none">Amount due to brokerage</th><td><b>${money(brokerage)}</b></td></tr>
-    </table></div>`;
+    </table></div>${teamHtml}`;
+  }
+  function cmTeamRender(){
+    const box=$('cm_team'); if(!box) return;
+    const ags=window.__teamAgents||[];
+    const t=window.__team||[];
+    if(!t.length){ box.innerHTML='<div style="color:var(--muted);font-size:13px">No team split — 100% of the realtor side goes to the assigned realtor.</div>'; return; }
+    box.innerHTML=t.map((m,i)=>{
+      const opts='<option value="">— select member —</option>'+ags.map(a=>`<option value="${esc(a.id)}" ${m.agentId===a.id?'selected':''}>${esc(a.name)}</option>`).join('');
+      return `<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
+        <select data-ti="${i}" class="cmTeamAgent" style="flex:1">${opts}</select>
+        <input data-ti="${i}" class="cmTeamPct" type="number" step="0.001" value="${m.pct!=null?m.pct:''}" placeholder="%" style="width:90px">
+        <span style="color:var(--muted)">%</span>
+        <button type="button" class="doc-btn del cmTeamDel" data-ti="${i}">Remove</button>
+      </div>`;
+    }).join('');
+    box.querySelectorAll('.cmTeamAgent').forEach(el=>el.onchange=e=>{ window.__team[+e.target.dataset.ti].agentId=e.target.value; cmCompute(); });
+    box.querySelectorAll('.cmTeamPct').forEach(el=>el.oninput=e=>{ window.__team[+e.target.dataset.ti].pct=e.target.value; cmCompute(); });
+    box.querySelectorAll('.cmTeamDel').forEach(el=>el.onclick=e=>{ window.__team.splice(+e.target.dataset.ti,1); cmTeamRender(); cmCompute(); });
+  }
+  function cmTeamAdd(){
+    if(!window.__team) window.__team=[];
+    if(!window.__team.length){ window.__team.push({agentId:(window.__cfAgentId||''), pct:100}); }
+    else window.__team.push({agentId:'', pct:''});
+    cmTeamRender(); cmCompute();
   }
   async function cmSave(id){
     const val=i2=>($(i2)||{}).value||'';
     const numv=i2=>{ const v=parseFloat(($(i2)||{}).value); return isNaN(v)?null:v; };
     if(!window.__cf) window.__cf={id,items:{}};
     window.__cf.items.__details={ client:val('td_client'), address:val('td_address'), start:val('td_start'), end:val('td_end') };
-    window.__cf.items.__commission={ close:val('cm_close'), sales:numv('cm_sales'), rate:numv('cm_rate'), refRate:numv('cm_refRate'), refBy:val('cm_refBy'), split:numv('cm_split'), flat:numv('cm_flat') };
+    const _team=(window.__team||[]).filter(m=>m&&m.agentId).map(m=>({agentId:m.agentId, pct:(parseFloat(m.pct)||0)}));
+    window.__cf.items.__commission={ close:val('cm_close'), sales:numv('cm_sales'), rate:numv('cm_rate'), refRate:numv('cm_refRate'), refBy:val('cm_refBy'), refTo:val('cm_refTo'), split:numv('cm_split'), flat:numv('cm_flat'), team:_team };
     $('cmMsg').innerHTML='<div class="loado">Saving…</div>';
     const { error } = await sb.from('compliance_files').update({ items: window.__cf.items }).eq('id', id);
     $('cmMsg').innerHTML = error ? `<div class="msg err">${error.message}</div>` : `<div class="msg ok">Saved details & commission.</div>`;
@@ -1008,6 +1056,15 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     else { const rs = flat>0?flat:full*split/100; realtor = rs; brokerage = full - rs - referral; }
     return { sales:S, full, referral, realtor, brokerage };
   }
+  // Split one deal's realtor-side + brokerage dollars across team members (by their % of the realtor's side).
+  // No team set -> 100% to the primary agent. Each member's brokerage share counts toward THEIR own cap.
+  function commissionAllocations(c, primaryId){
+    const r = calcCommission(c);
+    const team = (c && Array.isArray(c.team)) ? c.team.filter(m=>m && m.agentId) : null;
+    if(!team || !team.length){ return [{ agentId: primaryId||'unassigned', pct:100, realtor:r.realtor, brokerage:r.brokerage }]; }
+    const tot = team.reduce((s,m)=>s+(parseFloat(m.pct)||0),0) || 1;
+    return team.map(m=>{ const p=(parseFloat(m.pct)||0)/tot; return { agentId:m.agentId, pct:(parseFloat(m.pct)||0), realtor:r.realtor*p, brokerage:r.brokerage*p }; });
+  }
   async function renderCommission(body){
     body.innerHTML = '<div class="loado">Building commission report…</div>';
     const money = n => '$' + (Number(n)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -1039,8 +1096,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       if(!c||!(c.sales||c.flat))return;
       const cd=c.close||(f.items.__details&&f.items.__details.end)||f.created_at;
       if(!cd||new Date(cd).getFullYear()!==yr)return;
-      const rr=calcCommission(c), kk=f.agent_id||'unassigned';
-      capYtd[kk]=(capYtd[kk]||0)+rr.brokerage;
+      commissionAllocations(c, f.agent_id).forEach(al=>{ capYtd[al.agentId]=(capYtd[al.agentId]||0)+al.brokerage; });
     });
     const isAgent = profile.tier==='agent';
     const myId = (typeof agentId!=='undefined')?agentId:null;
