@@ -577,17 +577,36 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   }
 
   async function renderListings(body) {
-    const { data, error } = await sb.from('properties').select('*').order('created_at', { ascending:false }).limit(200);
-    let inner;
-    if (error) inner = `<div class="msg err">${error.message}</div>`;
-    else if (!data || !data.length) inner = `<div class="empty">No listings yet. Click <b>+ Add Listing</b> — every brokerage listing shows here so whoever's on the phone can see current inventory.</div>`;
-    else {
-      const rows = data.map(r => `<tr class="clickable" onclick="openListing('${r.id}')"><td>${r.name ?? '—'}</td><td>${r.type ?? '—'}</td><td>${r.status ?? '—'}</td><td>${r.price ?? '—'}</td><td>${r.realtor ?? '—'}</td></tr>`).join('');
-      inner = `<div class="tablewrap"><table><thead><tr><th>Listing</th><th>Type</th><th>Status</th><th>Price</th><th>Listed by</th></tr></thead><tbody>${rows}</tbody></table></div>`;
-    }
+    const { data, error } = await sb.from('properties').select('*').order('created_at', { ascending:false }).limit(2000);
+    const all = data || [];
+    const statuses = ['Active','Pending','Under Contract','Closing','Sold','Withdrawn','Expired'];
+    const cats = ['Commercial','Residential','Luxury Residential','Multi Family','Farms & Ranches','Horse Properties','Hunting Ranches','Industrial','Land & Lots / Developments','Retail','Lease','Lajitas'];
+    const counts = {}; all.forEach(r=>{ const s=r.status||'—'; counts[s]=(counts[s]||0)+1; });
+    const statusOpts = ['<option value="">All statuses</option>'].concat(statuses.map(s=>`<option value="${s}" ${s==='Active'?'selected':''}>${s}${counts[s]?' ('+counts[s]+')':''}</option>`)).join('');
+    const catOpts = ['<option value="">All categories</option>'].concat(cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`)).join('');
     body.innerHTML = `
       ${addBar('properties')}
-      <div class="panel">${inner}</div>`;
+      <div class="panel">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center">
+          <select id="lf_status" style="min-width:150px">${statusOpts}</select>
+          <select id="lf_cat" style="min-width:170px">${catOpts}</select>
+          <input id="lf_q" placeholder="Search name / city / address" style="flex:1;min-width:160px">
+          <span id="lf_count" style="color:var(--muted);font-size:13px"></span>
+        </div>
+        <div id="lf_table"></div>
+      </div>`;
+    const draw = () => {
+      const st=($('lf_status')||{}).value||'', ct=($('lf_cat')||{}).value||'', q=(($('lf_q')||{}).value||'').toLowerCase();
+      const rows = all.filter(r=>(!st||r.status===st)&&(!ct||r.type===ct)&&(!q||[r.name,r.city,r.address].some(v=>(v||'').toLowerCase().includes(q))));
+      const el=$('lf_table');
+      if(!all.length){ el.innerHTML = `<div class="empty">No listings yet. Click <b>+ Add Listing</b>, or import them from the website.</div>`; }
+      else if(!rows.length){ el.innerHTML = '<div class="empty">No listings match this filter.</div>'; }
+      else { el.innerHTML = `<div class="tablewrap"><table><thead><tr><th>Listing</th><th>Type</th><th>Status</th><th>Price</th><th>Listed by</th></tr></thead><tbody>${rows.map(r=>`<tr class="clickable" onclick="openListing('${r.id}')"><td>${esc(r.name||'—')}</td><td>${esc(r.type||'—')}</td><td>${esc(r.status||'—')}</td><td>${esc(r.price!=null?String(r.price):'—')}</td><td>${esc(r.realtor||'—')}</td></tr>`).join('')}</tbody></table></div>`; }
+      const cEl=$('lf_count'); if(cEl) cEl.textContent = rows.length+' of '+all.length;
+    };
+    ['lf_status','lf_cat'].forEach(id=>{ const e=$(id); if(e) e.onchange=draw; });
+    { const e=$('lf_q'); if(e) e.oninput=draw; }
+    if(error){ const el=$('lf_table'); if(el) el.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; } else draw();
   }
 
   // ---- COMPLIANCE / TRANSACTIONS ----
@@ -1438,11 +1457,11 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const el=$('lsPhotoList'); if(!el) return;
     const { data, error } = await sb.from('listing_documents').select('*').eq('property_id',pid).order('created_at',{ascending:false});
     if(error){ el.innerHTML=`<div class="empty" style="padding:12px 0">${esc(error.message)}</div>`; return; }
-    const pics=(data||[]).filter(d=>d.path&&d.path.includes('/photos/'));
+    const pics=(data||[]).filter(d=>d.path&&(d.path.includes('/photos/')||/^https?:\/\//.test(d.path)));
     if(!pics.length){ el.innerHTML=`<div class="empty" style="padding:12px 0">No photos yet.</div>`; return; }
     el.innerHTML='';
     for(const d of pics){
-      let url=''; try{ const { data:sig } = await sb.storage.from('documents').createSignedUrl(d.path, 3600); url=sig?sig.signedUrl:''; }catch(e){}
+      let url=''; if(/^https?:\/\//.test(d.path)){ url=d.path; } else { try{ const { data:sig } = await sb.storage.from('documents').createSignedUrl(d.path, 3600); url=sig?sig.signedUrl:''; }catch(e){} }
       const wrap=document.createElement('div'); wrap.style.cssText='position:relative';
       const img=document.createElement('img'); img.src=url; img.loading='lazy'; img.style.cssText='height:120px;width:160px;object-fit:cover;border-radius:8px;border:1.5px solid #161616;cursor:pointer';
       if(url) img.addEventListener('click',()=>window.open(url,'_blank'));
