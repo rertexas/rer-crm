@@ -257,6 +257,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       {v:'reports',t:'Reports',special:'reports',boAdmin:true},
     ]},
     {label:'Company', items:[
+      {v:'teams',t:'Teams',special:'teams',boAdmin:true},
       {v:'directory',t:'Directory',special:'directory'},
       {v:'agentfile',t:'Agent File',special:'agentfile'},
       {v:'backoffice',t:'Back Office',tbl:'profiles',cols:['full_name','tier','email'],boAdmin:true},
@@ -356,6 +357,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       if (m.special === 'dashboard') return renderDashboard(body);
       if (m.special === 'listings')  return renderListings(body);
       if (m.special === 'compliance')return renderCompliance(body);
+      if (m.special === 'teams')     return renderTeams(body);
       if (m.special === 'directory') return renderDirectory(body);
       if (m.special === 'calendar')  return renderCalendar(body);
       if (m.special === 'agentfile') return renderAgentFile(body);
@@ -657,6 +659,9 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     window.__cfAgentId = f.agent_id || '';
     window.__team = Array.isArray(_c0t.team) ? _c0t.team.map(m=>({agentId:m.agentId||'', pct:(m.pct!=null?m.pct:'')})) : [];
     window.__teamAgents = (window.__agentsList && window.__agentsList.length) ? window.__agentsList : ((await sb.from('agents').select('id,name').order('name')).data || []);
+    window.__allTeams = (await sb.from('teams').select('id,name').order('name')).data || [];
+    window.__shareWith = Array.isArray(f.shared_with) ? f.shared_with.slice() : [];
+    window.__shareTeams = Array.isArray(f.shared_teams) ? f.shared_teams.slice() : [];
     // group forms by phase
     const byPhase = {1:[],2:[],3:[]};
     forms.forEach(fn => byPhase[phaseOf(fn)].push(fn));
@@ -707,6 +712,18 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
         <button class="btn" id="cmSave" style="margin-top:14px">Save details &amp; commission</button>
         <div id="cmMsg"></div>
       </div>`;
+    const _teamChecks = (window.__allTeams||[]).length
+      ? (window.__allTeams).map(t=>`<label class="cl-item" style="display:inline-flex;margin:0 12px 6px 0"><input type="checkbox" class="shareTeam" value="${esc(t.id)}" ${(window.__shareTeams||[]).includes(t.id)?'checked':''}><span>${esc(t.name)}</span></label>`).join('')
+      : '<div style="color:var(--muted);font-size:13px">No teams yet — create teams in the Teams section.</div>';
+    const _agentOpts = (window.__teamAgents||[]).map(a=>`<option value="${esc(a.id)}" ${(window.__shareWith||[]).includes(a.id)?'selected':''}>${esc(a.name)}</option>`).join('');
+    const sharePanel = `
+      <div class="panel"><h3>Share this transaction</h3>
+        <p style="color:var(--muted);font-size:13px;margin-bottom:10px">Give a team or specific agents <b>full access</b> to this transaction — checklist, status, commission, and documents.</p>
+        <div><b style="font-size:11px;text-transform:uppercase;color:var(--muted)">Teams</b><div style="margin:6px 0 12px">${_teamChecks}</div></div>
+        <div><b style="font-size:11px;text-transform:uppercase;color:var(--muted)">Individual agents</b> <span style="color:var(--muted);font-size:12px">(Ctrl/Cmd-click to select several)</span><br><select id="shareAgents" multiple size="6" style="width:100%;margin-top:6px">${_agentOpts}</select></div>
+        <button class="btn" type="button" id="shareSaveBtn" style="margin-top:12px">Save sharing</button>
+        <div id="shareMsg" style="margin-top:8px"></div>
+      </div>`;
     body.innerHTML = `
       <button class="backbtn" onclick="renderView('compliance')">← Back to Transactions</button>
       <div class="panel">
@@ -728,6 +745,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
         <div id="docUpMsg" style="margin-top:10px"></div>
         <div id="docList" style="margin-top:12px"><div class="loado">Loading documents…</div></div>
       </div>
+      ${sharePanel}
       ${canReview ? `<div class="panel"><h3>Back-office review</h3>
         <label>Status</label><select id="cfStatus">${statusOpts}</select>
         <label>Review notes (shown to the realtor)</label><textarea id="cfNotes">${esc(f.review_notes||'')}</textarea>
@@ -748,6 +766,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     if($('cmTeamAdd')) $('cmTeamAdd').onclick=cmTeamAdd;
     cmTeamRender();
     if($('cmSave')){ cmCompute(); $('cmSave').onclick=()=>cmSave(id); }
+    if($('shareSaveBtn')) $('shareSaveBtn').onclick=()=>shareSave(id);
     loadDocs(id);
   }
 
@@ -872,6 +891,13 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       <tr><th style="text-transform:none">Amount due to brokerage</th><td><b>${money(brokerage)}</b></td></tr>
     </table></div>${teamHtml}`;
   }
+  async function shareSave(id){
+    const teamIds=[...document.querySelectorAll('.shareTeam:checked')].map(c=>c.value);
+    const sel=$('shareAgents'); const agentIds=sel?[...sel.selectedOptions].map(o=>o.value):[];
+    const msg=$('shareMsg'); if(msg) msg.innerHTML='<div class="loado">Saving…</div>';
+    const { error } = await sb.from('compliance_files').update({ shared_teams:teamIds, shared_with:agentIds }).eq('id', id);
+    if(msg) msg.innerHTML = error ? `<div class="msg err">${esc(error.message)}</div>` : '<div class="msg ok">Sharing updated — shared teammates now have full access to this transaction.</div>';
+  }
   function cmTeamRender(){
     const box=$('cm_team'); if(!box) return;
     const ags=window.__teamAgents||[];
@@ -908,6 +934,60 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     $('cmMsg').innerHTML = error ? `<div class="msg err">${error.message}</div>` : `<div class="msg ok">Saved details & commission.</div>`;
   }
 
+  async function renderTeams(body){
+    const { data: teams, error } = await sb.from('teams').select('id,name').order('name');
+    if(error){ body.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
+    const { data: mems } = await sb.from('team_members').select('id,team_id,agent_id');
+    const ags = window.__agentsList || [];
+    const nameOf = id => { const a=ags.find(x=>x.id===id); return a?a.name:'—'; };
+    const byTeam = {}; (mems||[]).forEach(m=>{ (byTeam[m.team_id]=byTeam[m.team_id]||[]).push(m); });
+    const cards = (teams||[]).map(t=>{
+      const ms = byTeam[t.id] || [];
+      const taken = new Set(ms.map(m=>m.agent_id));
+      const opts = ags.filter(a=>!taken.has(a.id)).map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+      const memRows = ms.length
+        ? ms.map(m=>`<div class="doc-row"><div class="doc-meta"><b>${esc(nameOf(m.agent_id))}</b></div><button class="doc-btn del" type="button" onclick="teamRemoveMember('${m.id}')">Remove</button></div>`).join('')
+        : '<div class="empty" style="padding:8px 0">No members yet.</div>';
+      return `<div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">${esc(t.name)}</h3><button class="doc-btn del" type="button" onclick="teamDelete('${t.id}',${JSON.stringify(t.name).replace(/"/g,'&quot;')})">Delete team</button></div>
+        <div style="margin-top:10px">${memRows}</div>
+        <div style="display:flex;gap:8px;margin-top:10px"><select id="tm_add_${t.id}" style="flex:1"><option value="">— add member —</option>${opts}</select><button class="btn-add sec" type="button" onclick="teamAddMember('${t.id}')">+ Add</button></div>
+      </div>`;
+    }).join('');
+    body.innerHTML = `
+      <div class="panel"><h3>Create a team</h3>
+        <p style="color:var(--muted);font-size:13px;margin-bottom:10px">Group agents into a team, then share a transaction with the whole team from its Transaction page. Team members get full access to anything shared with the team.</p>
+        <div style="display:flex;gap:8px"><input id="newTeamName" placeholder="Team name (e.g. Rugged Realty)" style="flex:1"><button class="btn" type="button" id="teamCreateBtn">Create team</button></div>
+        <div id="teamMsg" style="margin-top:8px"></div>
+      </div>
+      ${(teams&&teams.length) ? cards : '<div class="empty">No teams yet. Create one above.</div>'}`;
+    if($('teamCreateBtn')) $('teamCreateBtn').onclick=teamCreate;
+  }
+  async function teamCreate(){
+    const el=$('newTeamName'); const name=(el&&el.value||'').trim();
+    const msg=$('teamMsg');
+    if(!name){ if(msg) msg.innerHTML='<div class="msg err">Enter a team name.</div>'; return; }
+    const { error } = await sb.from('teams').insert({ company_id: companyId, name });
+    if(error){ if(msg) msg.innerHTML=`<div class="msg err">${esc(error.message)}</div>`; return; }
+    renderView('teams');
+  }
+  async function teamAddMember(teamId){
+    const sel=$('tm_add_'+teamId); const aid=sel&&sel.value; if(!aid) return;
+    const { error } = await sb.from('team_members').insert({ team_id:teamId, agent_id:aid, company_id:companyId });
+    if(error){ const m=$('teamMsg'); if(m) m.innerHTML=`<div class="msg err">${esc(error.message)}</div>`; return; }
+    renderView('teams');
+  }
+  async function teamRemoveMember(memId){
+    const { error } = await sb.from('team_members').delete().eq('id',memId);
+    if(error){ const m=$('teamMsg'); if(m) m.innerHTML=`<div class="msg err">${esc(error.message)}</div>`; return; }
+    renderView('teams');
+  }
+  async function teamDelete(teamId,name){
+    if(!confirm('Delete team "'+name+'"? Members are removed and any transactions shared with this team lose that team access (the transactions themselves are untouched).')) return;
+    const { error } = await sb.from('teams').delete().eq('id',teamId);
+    if(error){ const m=$('teamMsg'); if(m) m.innerHTML=`<div class="msg err">${esc(error.message)}</div>`; return; }
+    renderView('teams');
+  }
   async function renderDirectory(body) {
     const { data, error } = await sb.from('profiles').select('*').order('tier');
     let inner;
