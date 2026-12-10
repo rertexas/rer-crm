@@ -662,6 +662,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       </div>
       <div class="panel"><h3>Commission breakdown</h3>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div><label>Close date</label><input id="cm_close" type="date" value="${esc(c0.close||'')}"></div>
           <div><label>Total sales / lease price ($)</label><input id="cm_sales" type="number" step="0.01" value="${c0.sales??''}"></div>
           <div><label>Full commission rate (%)</label><input id="cm_rate" type="number" step="0.001" value="${c0.rate??''}"></div>
           <div><label>Referral fee rate (%)</label><input id="cm_refRate" type="number" step="0.001" value="${c0.refRate??''}"></div>
@@ -834,7 +835,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const numv=i2=>{ const v=parseFloat(($(i2)||{}).value); return isNaN(v)?null:v; };
     if(!window.__cf) window.__cf={id,items:{}};
     window.__cf.items.__details={ client:val('td_client'), address:val('td_address'), start:val('td_start'), end:val('td_end') };
-    window.__cf.items.__commission={ sales:numv('cm_sales'), rate:numv('cm_rate'), refRate:numv('cm_refRate'), refBy:val('cm_refBy'), split:numv('cm_split'), flat:numv('cm_flat') };
+    window.__cf.items.__commission={ close:val('cm_close'), sales:numv('cm_sales'), rate:numv('cm_rate'), refRate:numv('cm_refRate'), refBy:val('cm_refBy'), split:numv('cm_split'), flat:numv('cm_flat') };
     $('cmMsg').innerHTML='<div class="loado">Saving…</div>';
     const { error } = await sb.from('compliance_files').update({ items: window.__cf.items }).eq('id', id);
     $('cmMsg').innerHTML = error ? `<div class="msg err">${error.message}</div>` : `<div class="msg ok">Saved details & commission.</div>`;
@@ -991,9 +992,9 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   async function renderCommission(body){
     body.innerHTML = '<div class="loado">Building commission report…</div>';
     const money = n => '$' + (Number(n)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
-    const { data: agList } = await sb.from('agents').select('id,name');
+    const { data: agList } = await sb.from('agents').select('id,name,split_pct,cap_amount');
     const nameOf = id => { const a=(agList||[]).find(x=>x.id===id); return a?(a.name||'—'):'—'; };
-    const { data: cf, error } = await sb.from('compliance_files').select('agent_id,items,status');
+    const { data: cf, error } = await sb.from('compliance_files').select('agent_id,items,status,created_at');
     if(error){ body.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
     const byAgent={}; const g={deals:0,sales:0,full:0,realtor:0,brokerage:0};
     (cf||[]).forEach(f=>{
@@ -1011,7 +1012,44 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       const rows = keys.map(k=>{ const a=byAgent[k]; return `<tr><td>${k==='unassigned'?'<span style="color:var(--muted)">Unassigned</span>':esc(nameOf(k))}</td><td>${a.deals}</td><td>${money(a.sales)}</td><td>${money(a.full)}</td><td>${money(a.realtor)}</td><td><b>${money(a.brokerage)}</b></td></tr>`; }).join('');
       inner = `<div class="tablewrap"><table><thead><tr><th>Realtor</th><th>Deals</th><th>Sales volume</th><th>Full commission</th><th>To realtor</th><th>To brokerage</th></tr></thead><tbody>${rows}<tr style="border-top:2px solid var(--line)"><td><b>TOTAL</b></td><td><b>${g.deals}</b></td><td><b>${money(g.sales)}</b></td><td><b>${money(g.full)}</b></td><td><b>${money(g.realtor)}</b></td><td><b>${money(g.brokerage)}</b></td></tr></tbody></table></div>`;
     }
-    body.innerHTML = `<div class="panel"><h3>Commission rollup</h3><p style="color:var(--muted);font-size:13px;margin-bottom:10px">Totals from each transaction's saved Commission breakdown. ${profile.tier==='agent'?'Shows your own transactions.':'Whole brokerage.'}</p>${inner}</div>`;
+    // ===== Cap tracker (calendar year, resets Jan 1) =====
+    const yr = new Date().getFullYear();
+    const capYtd = {};
+    (cf||[]).forEach(f=>{
+      const c=(f.items&&f.items.__commission)?f.items.__commission:null;
+      if(!c||!(c.sales||c.flat))return;
+      const cd=c.close||(f.items.__details&&f.items.__details.end)||f.created_at;
+      if(!cd||new Date(cd).getFullYear()!==yr)return;
+      const rr=calcCommission(c), kk=f.agent_id||'unassigned';
+      capYtd[kk]=(capYtd[kk]||0)+rr.brokerage;
+    });
+    const isAgent = profile.tier==='agent';
+    const myId = (typeof agentId!=='undefined')?agentId:null;
+    const capAgents = (agList||[]).filter(a=> isAgent ? a.id===myId : true).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+    const capRows = capAgents.map(a=>{
+      const ytd=capYtd[a.id]||0; const cap=Number(a.cap_amount)||0; const sp=a.split_pct!=null?a.split_pct:'';
+      const capped=cap>0&&ytd>=cap; const rem=cap>0?Math.max(0,cap-ytd):null; const pct=cap>0?Math.min(100,Math.round(ytd/cap*100)):0;
+      const prog=cap>0?`<div class="prog" style="margin-top:4px;max-width:160px"><i style="width:${pct}%"></i></div>`:'';
+      const status=capped?'<span class="badge app">CAPPED — 100%</span>':(cap>0?pct+'% to cap':'<span style="color:var(--muted)">No cap set</span>');
+      if(isAgent){
+        return `<tr><td>${esc(a.name||'—')}</td><td>${sp!==''?sp+'%':'—'}</td><td>${cap>0?money(cap):'—'}</td><td>${money(ytd)}</td><td>${rem!=null?money(rem):'—'}</td><td>${status}${prog}</td></tr>`;
+      }
+      return `<tr><td>${esc(a.name||'—')}</td><td><input type="number" step="0.001" value="${sp}" id="cap_sp_${a.id}" style="width:72px"></td><td><input type="number" step="0.01" value="${cap||''}" id="cap_amt_${a.id}" style="width:104px"></td><td>${money(ytd)}</td><td>${rem!=null?money(rem):'—'}</td><td>${status}${prog}<button class="doc-btn" type="button" onclick="saveCap('${a.id}',this)" style="margin-left:8px">Save</button></td></tr>`;
+    }).join('');
+    const capHead = isAgent
+      ? `<tr><th>Realtor</th><th>Split</th><th>Annual cap</th><th>To brokerage (${yr})</th><th>Remaining</th><th>Status</th></tr>`
+      : `<tr><th>Realtor</th><th>Split %</th><th>Cap ($)</th><th>To brokerage (${yr})</th><th>Remaining</th><th>Status</th></tr>`;
+    const capPanel = `<div class="panel"><h3>Cap tracker — ${yr}</h3>
+      <p style="color:var(--muted);font-size:13px;margin-bottom:10px">${isAgent?'Your progress toward your annual cap. Once you cap, you keep 100% for the rest of the year (resets Jan 1).':'Set each realtor&#39;s split and annual cap. The brokerage share of each closing counts toward the cap; once reached, the realtor keeps 100% until Jan 1.'}</p>
+      <div class="tablewrap"><table><thead>${capHead}</thead><tbody>${capRows||'<tr><td colspan="6" class="empty">No realtors.</td></tr>'}</tbody></table></div></div>`;
+    body.innerHTML = capPanel + `<div class="panel"><h3>Commission rollup</h3><p style="color:var(--muted);font-size:13px;margin-bottom:10px">Totals from each transaction's saved Commission breakdown. ${profile.tier==='agent'?'Shows your own transactions.':'Whole brokerage.'}</p>${inner}</div>`;
+  }
+  async function saveCap(aid, btn){
+    const sp=parseFloat(($('cap_sp_'+aid)||{}).value); const amt=parseFloat(($('cap_amt_'+aid)||{}).value);
+    const upd={ split_pct:isNaN(sp)?null:sp, cap_amount:isNaN(amt)?null:amt };
+    if(btn){ btn.textContent='Saving…'; btn.disabled=true; }
+    const { error } = await sb.from('agents').update(upd).eq('id',aid);
+    if(btn){ btn.textContent=error?'Error':'Saved ✓'; btn.disabled=false; setTimeout(()=>{btn.textContent='Save';},1500); }
   }
 
   // ===== Accounting (brokerage ledger — back office only) =====
