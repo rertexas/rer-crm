@@ -579,34 +579,76 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   async function renderListings(body) {
     const { data, error } = await sb.from('properties').select('*').order('created_at', { ascending:false }).limit(2000);
     const all = data || [];
+    // cover photo per listing (first photo by insert order)
+    const coverBy = {};
+    const ids = all.map(r=>r.id);
+    for(let i=0;i<ids.length;i+=150){
+      const slice=ids.slice(i,i+150);
+      const { data: docs } = await sb.from('listing_documents').select('property_id,path,created_at').in('property_id', slice).order('created_at',{ascending:true});
+      (docs||[]).forEach(d=>{ if(!coverBy[d.property_id] && d.path) coverBy[d.property_id]=d.path; });
+    }
     const statuses = ['Active','Pending','Under Contract','Closing','Sold','Withdrawn','Expired'];
     const cats = ['Commercial','Residential','Luxury Residential','Multi Family','Farms & Ranches','Horse Properties','Hunting Ranches','Industrial','Land & Lots / Developments','Retail','Lease','Lajitas'];
     const counts = {}; all.forEach(r=>{ const s=r.status||'—'; counts[s]=(counts[s]||0)+1; });
-    const statusOpts = ['<option value="">All statuses</option>'].concat(statuses.map(s=>`<option value="${s}" ${s==='Active'?'selected':''}>${s}${counts[s]?' ('+counts[s]+')':''}</option>`)).join('');
-    const catOpts = ['<option value="">All categories</option>'].concat(cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`)).join('');
+    const statusOpts = ['<option value="">Any status</option>'].concat(statuses.map(s=>`<option value="${s}" ${s==='Active'?'selected':''}>${s}${counts[s]?' ('+counts[s]+')':''}</option>`)).join('');
+    const catOpts = ['<option value="">All property types</option>'].concat(cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`)).join('');
     body.innerHTML = `
+      <style>
+        .lsearch{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+        .lsearch input,.lsearch select{padding:8px 10px;border-radius:8px}
+        .lgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px}
+        .lcard{background:#121212;border:1px solid var(--line,#242424);border-radius:12px;overflow:hidden;cursor:pointer;transition:transform .12s ease,border-color .12s}
+        .lcard:hover{transform:translateY(-3px);border-color:#3b3b3b}
+        .lcard-img{height:165px;background:#1b1b1b center/cover no-repeat;position:relative;display:flex;align-items:center;justify-content:center;color:var(--muted,#888);font-size:12px}
+        .lcard-badge{position:absolute;top:8px;left:8px;background:rgba(0,0,0,.72);color:#fff;font-size:10.5px;letter-spacing:.3px;padding:3px 9px;border-radius:999px;text-transform:uppercase}
+        .lcard-b{padding:10px 12px}
+        .lcard-price{font-size:18px;font-weight:700;color:#fff}
+        .lcard-meta{color:var(--muted,#9a9a9a);font-size:12px;margin:3px 0}
+        .lcard-name{font-size:12.5px;margin-top:3px;line-height:1.35;color:#d8d8d8}
+      </style>
       ${addBar('properties')}
       <div class="panel">
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center">
-          <select id="lf_status" style="min-width:150px">${statusOpts}</select>
+        <div class="lsearch">
+          <input id="lf_q" placeholder="Search address, city, name…" style="flex:1;min-width:200px">
           <select id="lf_cat" style="min-width:170px">${catOpts}</select>
-          <input id="lf_q" placeholder="Search name / city / address" style="flex:1;min-width:160px">
+          <select id="lf_status" style="min-width:130px">${statusOpts}</select>
+          <input id="lf_min" type="number" placeholder="Min $" style="width:105px">
+          <input id="lf_max" type="number" placeholder="Max $" style="width:105px">
+          <select id="lf_sort" style="min-width:150px"><option value="new">Sort: Newest</option><option value="phi">Price: high → low</option><option value="plo">Price: low → high</option></select>
           <span id="lf_count" style="color:var(--muted);font-size:13px"></span>
         </div>
-        <div id="lf_table"></div>
+        <div id="lf_grid"></div>
       </div>`;
+    const money=n=>'$'+(Number(n)||0).toLocaleString();
     const draw = () => {
       const st=($('lf_status')||{}).value||'', ct=($('lf_cat')||{}).value||'', q=(($('lf_q')||{}).value||'').toLowerCase();
-      const rows = all.filter(r=>(!st||r.status===st)&&(!ct||r.type===ct)&&(!q||[r.name,r.city,r.address].some(v=>(v||'').toLowerCase().includes(q))));
-      const el=$('lf_table');
+      const mn=parseFloat(($('lf_min')||{}).value)||0, mx=parseFloat(($('lf_max')||{}).value); const hasMx=!isNaN(mx);
+      const sort=($('lf_sort')||{}).value||'new';
+      let rows = all.filter(r=>{ const p=Number(r.price)||0; return (!st||r.status===st)&&(!ct||r.type===ct)&&(!q||[r.name,r.city,r.address].some(v=>(v||'').toLowerCase().includes(q)))&&p>=mn&&(!hasMx||p<=mx); });
+      if(sort==='phi') rows=rows.slice().sort((a,b)=>(Number(b.price)||0)-(Number(a.price)||0));
+      else if(sort==='plo') rows=rows.slice().sort((a,b)=>(Number(a.price)||0)-(Number(b.price)||0));
+      const el=$('lf_grid');
       if(!all.length){ el.innerHTML = `<div class="empty">No listings yet. Click <b>+ Add Listing</b>, or import them from the website.</div>`; }
-      else if(!rows.length){ el.innerHTML = '<div class="empty">No listings match this filter.</div>'; }
-      else { el.innerHTML = `<div class="tablewrap"><table><thead><tr><th>Listing</th><th>Type</th><th>Status</th><th>Price</th><th>Listed by</th></tr></thead><tbody>${rows.map(r=>`<tr class="clickable" onclick="openListing('${r.id}')"><td>${esc(r.name||'—')}</td><td>${esc(r.type||'—')}</td><td>${esc(r.status||'—')}</td><td>${esc(r.price!=null?String(r.price):'—')}</td><td>${esc(r.realtor||'—')}</td></tr>`).join('')}</tbody></table></div>`; }
-      const cEl=$('lf_count'); if(cEl) cEl.textContent = rows.length+' of '+all.length;
+      else if(!rows.length){ el.innerHTML = '<div class="empty">No listings match your search.</div>'; }
+      else { el.innerHTML = `<div class="lgrid">${rows.map(r=>{
+        const cover=coverBy[r.id]||'';
+        const meta=[r.acreage?(r.acreage+' ac'):'', r.type].filter(Boolean).join(' · ');
+        const loc=[r.city,r.state].filter(Boolean).join(', ');
+        return `<div class="lcard" onclick="openListing('${r.id}')">
+          <div class="lcard-img" style="${cover?`background-image:url('${esc(cover)}')`:''}">${cover?'':'No photo'}<span class="lcard-badge">${esc(r.status||'')}</span></div>
+          <div class="lcard-b">
+            <div class="lcard-price">${r.price?money(r.price):'Call for price'}</div>
+            <div class="lcard-meta">${esc(meta)}</div>
+            <div class="lcard-name">${esc(r.name||'')}</div>
+            ${loc?`<div class="lcard-meta">${esc(loc)}</div>`:''}
+          </div>
+        </div>`;
+      }).join('')}</div>`; }
+      const cEl=$('lf_count'); if(cEl) cEl.textContent = rows.length+' of '+all.length+' listings';
     };
-    ['lf_status','lf_cat'].forEach(id=>{ const e=$(id); if(e) e.onchange=draw; });
-    { const e=$('lf_q'); if(e) e.oninput=draw; }
-    if(error){ const el=$('lf_table'); if(el) el.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; } else draw();
+    ['lf_status','lf_cat','lf_sort'].forEach(id=>{ const e=$(id); if(e) e.onchange=draw; });
+    ['lf_q','lf_min','lf_max'].forEach(id=>{ const e=$(id); if(e) e.oninput=draw; });
+    if(error){ const el=$('lf_grid'); if(el) el.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; } else draw();
   }
 
   // ---- COMPLIANCE / TRANSACTIONS ----
