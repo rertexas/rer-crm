@@ -582,8 +582,8 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     // cover photo per listing (first photo by insert order)
     const coverBy = {};
     const ids = all.map(r=>r.id);
-    for(let i=0;i<ids.length;i+=150){
-      const slice=ids.slice(i,i+150);
+    for(let i=0;i<ids.length;i+=25){
+      const slice=ids.slice(i,i+25);
       const { data: docs } = await sb.from('listing_documents').select('property_id,path,created_at').in('property_id', slice).order('created_at',{ascending:true});
       (docs||[]).forEach(d=>{ if(!coverBy[d.property_id] && d.path) coverBy[d.property_id]=d.path; });
     }
