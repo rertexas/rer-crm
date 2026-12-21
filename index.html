@@ -552,7 +552,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       </div>
       <div class="panel">
         <h3>Compliance at a glance</h3>
-        <p>Open a transaction, pick its type, and the matching <b>TXR/TREC checklist</b> loads automatically — grouped into <b>Phase 1 Initial Docs</b>, <b>Phase 2 Contract Documents</b>, and <b>Phase 3 Closing Documents</b>. Check items off as you turn them in; back office reviews and approves. Go to <b>Transactions</b> to start.</p>
+        <p>Open a transaction, pick its type, and the matching <b>TXR/TREC checklist</b> loads automatically — with a <b>Closing Checklist</b> and a <b>Listing Checklist</b> section. Check items off as you turn them in; back office reviews and approves. Go to <b>Transactions</b> to start.</p>
       </div>
       <div class="panel"><h3>Quick links</h3>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
@@ -713,7 +713,10 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const { data: f, error } = await sb.from('compliance_files').select('*').eq('id', id).single();
     if(error){ body.innerHTML = `<div class="msg err">${error.message}</div>`; return; }
     const { data: tt } = await sb.from('transaction_types').select('required_forms').eq('name', f.type).limit(1).maybeSingle();
-    const forms = (tt && tt.required_forms) ? tt.required_forms : [];
+    const __rf = (tt && tt.required_forms) ? tt.required_forms : [];
+    const __sections = Array.isArray(__rf) ? [{name:'', forms:__rf}] : Object.keys(__rf).map(k=>({name:k, forms:(__rf[k]||[])}));
+    const __keyFor = (sec, fn) => sec ? (sec+' :: '+fn) : fn;
+    const forms = []; __sections.forEach(s=>s.forms.forEach(fn=>forms.push(__keyFor(s.name,fn))));
     const items = f.items || {};
     window.__cf = { id, items };
     const _c0t = items.__commission || {};
@@ -723,18 +726,16 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     window.__allTeams = (await sb.from('teams').select('id,name').order('name')).data || [];
     window.__shareWith = Array.isArray(f.shared_with) ? f.shared_with.slice() : [];
     window.__shareTeams = Array.isArray(f.shared_teams) ? f.shared_teams.slice() : [];
-    // group forms by phase
-    const byPhase = {1:[],2:[],3:[]};
-    forms.forEach(fn => byPhase[phaseOf(fn)].push(fn));
-    const done = forms.filter(fn => items[fn]).length;
+    const done = forms.filter(k => items[k]).length;
     const pct = forms.length ? Math.round(done/forms.length*100) : 0;
     const canReview = profile.tier !== 'agent';
     let phasesHtml = '';
-    [1,2,3].forEach(p => {
-      if(!byPhase[p].length) return;
-      const pdone = byPhase[p].filter(fn=>items[fn]).length;
-      phasesHtml += `<div class="cl-phase"><h4>${PHASE_NAMES[p]} — ${pdone}/${byPhase[p].length}</h4>` +
-        byPhase[p].map(fn => `<label class="cl-item ${items[fn]?'done':''}"><input type="checkbox" class="cl-check" data-form="${esc(fn)}" ${items[fn]?'checked':''}><span>${esc(fn)}</span><button type="button" onclick="showFormHint(this)" data-hint-form="${esc(fn)}" title="What is this form?" style="margin-left:8px;background:none;border:1px solid #ccc;border-radius:50%;width:18px;height:18px;line-height:1;font-size:11px;color:#C08A24;cursor:pointer;flex:none">?</button></label>`).join('') +
+    __sections.forEach(sec => {
+      if(!sec.forms.length) return;
+      const sdone = sec.forms.filter(fn=>items[__keyFor(sec.name,fn)]).length;
+      const hdr = sec.name ? `${esc(sec.name)} Checklist — ${sdone}/${sec.forms.length}` : `Checklist — ${sdone}/${sec.forms.length}`;
+      phasesHtml += `<div class="cl-phase"><h4>${hdr}</h4>` +
+        sec.forms.map(fn => { const k=__keyFor(sec.name,fn); return `<label class="cl-item ${items[k]?'done':''}"><input type="checkbox" class="cl-check" data-key="${esc(k)}" ${items[k]?'checked':''}><span>${esc(fn)}</span><button type="button" onclick="showFormHint(this)" data-hint-form="${esc(fn)}" title="What is this form?" style="margin-left:8px;background:none;border:1px solid #ccc;border-radius:50%;width:18px;height:18px;line-height:1;font-size:11px;color:#C08A24;cursor:pointer;flex:none">?</button></label>`; }).join('') +
         `</div>`;
     });
     if(!forms.length) phasesHtml = `<div class="empty">No form list found for "${esc(f.type)}". You can still track its status above.</div>`;
@@ -910,7 +911,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   }
 
   async function onCheck(e){
-    const fn = e.target.getAttribute('data-form');
+    const fn = e.target.getAttribute('data-key') || e.target.getAttribute('data-form');
     window.__cf.items[fn] = e.target.checked;
     e.target.closest('.cl-item').classList.toggle('done', e.target.checked);
     await sb.from('compliance_files').update({ items: window.__cf.items }).eq('id', window.__cf.id);
