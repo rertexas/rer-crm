@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The Real Estate Ranch — CRM</title>
+<title>The Real Estate Ranch</title>
 <link href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   :root{
@@ -18,6 +18,7 @@
   #login{min-height:100vh;display:grid;place-items:center;padding:20px;background:var(--ink)}
   .card{background:var(--panel);border:2px solid #161616;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.28);width:100%;max-width:380px;padding:30px 28px}
   .logo{width:44px;height:44px;border-radius:10px;background:var(--orange);color:#fff;display:grid;place-items:center;font-family:'Zilla Slab';font-weight:700;font-size:22px;margin-bottom:14px}
+  .rer-logo{background:#fff url('real%20estate%20ranch%20logo%20.jpg') center/contain no-repeat;border-radius:10px;border:1px solid rgba(0,0,0,.08)}
   .brand-name{font-size:20px;font-weight:700}
   .brand-tag{color:var(--orange);font-size:12.5px;margin-bottom:20px;font-weight:600}
   label{display:block;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 5px}
@@ -147,8 +148,7 @@
 <!-- LOGIN -->
 <div id="login">
   <div class="card">
-    <div class="logo">R</div>
-    <div class="brand-name">The Real Estate Ranch</div>
+    <div class="rer-logo" style="width:260px;height:132px;margin-bottom:12px"></div>
     <div class="brand-tag">Texas Real Estate · Since 2007</div>
     <div id="authForms">
       <label>Email</label>
@@ -171,7 +171,7 @@
 <!-- APP -->
 <div id="app" class="hidden">
   <aside class="sidebar">
-    <div class="sb-brand"><div class="sb-logo">R</div><div><b>The Real Estate Ranch</b><small>CRM</small></div></div>
+    <div class="sb-brand"><div class="rer-logo" style="width:100%;height:82px"></div></div>
     <nav class="nav" id="nav"></nav>
     <div class="sb-foot">
       <div id="whoami">—</div>
@@ -210,8 +210,11 @@
 
   const TIERS = {owner:'Owner', main_admin:'Main Admin', admin:'Admin', agent:'Agent'};
   const SING = {leads:'Lead', contacts:'Contact', buyers:'Buyer', sellers:'Seller', properties:'Listing', tasks:'Task', calendar_events:'Event'};
-  const STATUSES = ['Submitted','Under Review','Approved','Needs Attention'];
-  const badgeClass = s => ({'Submitted':'sub','Under Review':'rev','Approved':'app','Needs Attention':'att'}[s]||'sub');
+  const STATUSES = ['Submitted','Under Review','Approved','Needs Attention','Final Approved'];
+  const badgeClass = s => ({'Submitted':'sub','Under Review':'rev','Approved':'app','Needs Attention':'att','Final Approved':'app'}[s]||'sub');
+  // Final-approval / CDA sign-off: Brian Savage double-checks the CDA figures; Thomas, Chana or Lindsay may approve if Brian is unavailable.
+  const FINAL_APPROVERS = ['realestateranch@aol.com','chanacastle@yahoo.com','l.childress432@gmail.com','cowboys_year@yahoo.com'];
+  function canFinalApprove(){ return ['owner','main_admin'].includes(profile && profile.tier) || (profile && FINAL_APPROVERS.includes(String(profile.email||'').toLowerCase())); }
 
   const FORMS = {
     leads: [ {n:'name',l:'Name',req:1},{n:'email',l:'Email'},{n:'phone',l:'Phone'},{n:'source',l:'Source / Platform',list:['Website','Land.com','LandBrokerMLS','LoopNet','Crexi','Zillow','Realtor.com','Facebook','Referral','Walk-in','Phone call','Sign call','Open house','Other']},
@@ -671,11 +674,10 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     }
     body.innerHTML = `
       <div class="addbar"><button class="btn-add" type="button" onclick="openTxnForm()">+ New Transaction</button></div>
-      <div class="panel"><h3>Compliance as you go — 3 phases</h3>
+      <div class="panel"><h3>Compliance as you go — two checklists per deal</h3>
         <div class="phasebar">
-          <div class="phase"><b>Phase 1 — Initial Docs</b><span>IABS, Listing Agreement, Buyer's Rep</span></div>
-          <div class="phase"><b>Phase 2 — Contract Docs</b><span>Executed contract, receipts, disclosures, addenda</span></div>
-          <div class="phase"><b>Phase 3 — Closing Docs</b><span>Closing statement, final walk-through, title, survey</span></div>
+          <div class="phase"><b>Listing Checklist</b><span>Seller / landlord side — listing agreement, IABS, seller's disclosure, CMA</span></div>
+          <div class="phase"><b>Closing Checklist</b><span>Buyer / closing side — rep agreement, executed contract, title, survey, closing statement</span></div>
         </div>
         <p style="margin-top:10px">Open a transaction below to see its checklist. ${types} transaction types are loaded from your 2026 TXR/TREC checklists. Check off each form as it's turned in; back office sets the review status.</p>
       </div>
@@ -716,9 +718,13 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const __rf = (tt && tt.required_forms) ? tt.required_forms : [];
     const __sections = Array.isArray(__rf) ? [{name:'', forms:__rf}] : Object.keys(__rf).map(k=>({name:k, forms:(__rf[k]||[])}));
     const __keyFor = (sec, fn) => sec ? (sec+' :: '+fn) : fn;
-    const forms = []; __sections.forEach(s=>s.forms.forEach(fn=>forms.push(__keyFor(s.name,fn))));
+    const __isOpt = fn => /include all emails|emails, texts, and correspondence/i.test(fn);
+    const forms = []; __sections.forEach(s=>s.forms.forEach(fn=>{ if(!__isOpt(fn)) forms.push(__keyFor(s.name,fn)); }));
     const items = f.items || {};
-    window.__cf = { id, items };
+    const __extra = Array.isArray(items.__extra) ? items.__extra.slice() : [];
+    __extra.forEach(nm=>forms.push(__keyFor('Other', nm)));
+    const fin = items.__final || null; const ovr = items.__override || null;
+    window.__cf = { id, items }; window.__cfForms = forms;
     const _c0t = items.__commission || {};
     window.__cfAgentId = f.agent_id || '';
     window.__team = Array.isArray(_c0t.team) ? _c0t.team.map(m=>({agentId:m.agentId||'', pct:(m.pct!=null?m.pct:'')})) : [];
@@ -732,13 +738,23 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     let phasesHtml = '';
     __sections.forEach(sec => {
       if(!sec.forms.length) return;
-      const sdone = sec.forms.filter(fn=>items[__keyFor(sec.name,fn)]).length;
-      const hdr = sec.name ? `${esc(sec.name)} Checklist — ${sdone}/${sec.forms.length}` : `Checklist — ${sdone}/${sec.forms.length}`;
+      const reqForms = sec.forms.filter(fn=>!__isOpt(fn));
+      const sdone = reqForms.filter(fn=>items[__keyFor(sec.name,fn)]).length;
+      const hdr = sec.name ? `${esc(sec.name)} Checklist — ${sdone}/${reqForms.length}` : `Checklist — ${sdone}/${reqForms.length}`;
       phasesHtml += `<div class="cl-phase"><h4>${hdr}</h4>` +
-        sec.forms.map(fn => { const k=__keyFor(sec.name,fn); return `<label class="cl-item ${items[k]?'done':''}"><input type="checkbox" class="cl-check" data-key="${esc(k)}" ${items[k]?'checked':''}><span>${esc(fn)}</span><button type="button" onclick="showFormHint(this)" data-hint-form="${esc(fn)}" title="What is this form?" style="margin-left:8px;background:none;border:1px solid #ccc;border-radius:50%;width:18px;height:18px;line-height:1;font-size:11px;color:#C08A24;cursor:pointer;flex:none">?</button></label>`; }).join('') +
+        sec.forms.map(fn => { const k=__keyFor(sec.name,fn); const opt=__isOpt(fn); return `<label class="cl-item ${items[k]?'done':''}"><input type="checkbox" class="cl-check" data-key="${esc(k)}" ${items[k]?'checked':''}><span>${esc(fn)}${opt?' <em style="color:var(--muted);font-style:normal;font-size:11px">(optional)</em>':''}</span><button type="button" onclick="showFormHint(this)" data-hint-form="${esc(fn)}" title="What is this form?" style="margin-left:8px;background:none;border:1px solid #ccc;border-radius:50%;width:18px;height:18px;line-height:1;font-size:11px;color:#C08A24;cursor:pointer;flex:none">?</button></label>`; }).join('') +
         `</div>`;
     });
     if(!forms.length) phasesHtml = `<div class="empty">No form list found for "${esc(f.type)}". You can still track its status above.</div>`;
+    // Other / additional documents — free-form items not on the standard checklist
+    {
+      const odone = __extra.filter(nm=>items[__keyFor('Other',nm)]).length;
+      let oh = `<div class="cl-phase"><h4>Other Documents — ${odone}/${__extra.length}</h4>`;
+      oh += __extra.map(nm => { const k=__keyFor('Other',nm); return `<label class="cl-item ${items[k]?'done':''}"><input type="checkbox" class="cl-check" data-key="${esc(k)}" ${items[k]?'checked':''}><span>${esc(nm)}</span><button type="button" class="cl-extra-del" data-extra="${esc(nm)}" title="Remove this item" style="margin-left:8px;background:none;border:1px solid #ccc;border-radius:50%;width:18px;height:18px;line-height:1;font-size:12px;color:#b00;cursor:pointer;flex:none">×</button></label>`; }).join('');
+      oh += `<div style="display:flex;gap:8px;margin-top:8px"><input id="cfExtraName" type="text" placeholder="Add another document not on the list…" style="flex:1" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('cfExtraAdd').click();}"><button type="button" class="btn-add sec" id="cfExtraAdd">+ Add document</button></div>`;
+      oh += `</div>`;
+      phasesHtml += oh;
+    }
     const statusOpts = STATUSES.map(s=>`<option ${s===(f.status||'Submitted')?'selected':''}>${s}</option>`).join('');
     const d0 = items.__details || {}; const c0 = items.__commission || {};
     const detailsPanel = `
@@ -788,6 +804,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       </div>`;
     body.innerHTML = `
       <button class="backbtn" onclick="renderView('compliance')">← Back to Transactions</button>
+      ${fin?`<div class="note" style="background:#E7F4EC;border-color:var(--green)"><b>✅ Final approved</b> by ${esc(fin.by)} on ${esc(fin.at)} — Commission Disbursement Authorization generated.${canFinalApprove()?` <button class="btn-add sec" id="cfCdaBtn" style="margin-left:8px">📄 View / regenerate CDA</button>`:''}</div>`:''}
       <div class="panel">
         <div class="kv">
           <div><b>Deal</b>${esc(f.deal||'—')}</div>
@@ -812,11 +829,22 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
         <label>Status</label><select id="cfStatus">${statusOpts}</select>
         <label>Review notes (shown to the realtor)</label><textarea id="cfNotes">${esc(f.review_notes||'')}</textarea>
         <button class="btn" id="cfSaveReview" style="margin-top:14px">Save review</button>
+        ${canFinalApprove() ? (fin
+          ? `<div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px"><div class="msg ok">✅ Final approved by ${esc(fin.by)} on ${esc(fin.at)}</div><button class="btn-add sec" id="cfCdaBtn2" style="margin-top:8px">📄 Generate CDA</button></div>`
+          : `<div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px"><p style="color:var(--muted);font-size:13px;margin-bottom:8px"><b>Final approval.</b> Brian Savage double-checks the CDA figures; Thomas, Chana or Lindsay may approve if Brian is unavailable. Clears the file for payment and generates the CDA.</p><button class="btn" id="cfFinalBtn" style="background:var(--green);border-color:var(--green)">✅ Give final approval &amp; generate CDA</button></div>`)
+          : ''}
+        ${canFinalApprove() ? `<div style="margin-top:12px;border-top:1px dashed var(--line);padding-top:12px">${ovr?`<div class="msg ok" style="background:#FFF4E0;color:#8a5a12">⚠️ Overridden by ${esc(ovr.by)} on ${esc(ovr.at)} — checklist marked complete outside the system.</div>`:`<p style="color:var(--muted);font-size:12px;margin-bottom:6px"><b>Override</b> (Lindsay, Thomas, Chana, Brian): mark the full checklist complete and set status to Approved when the paperwork is handled outside the system.</p>`}<button class="btn-add sec" id="cfOverrideBtn" style="border-color:#C08A24;color:#8a5a12">⚠️ Override &amp; mark complete</button></div>` : ''}
         <div id="cfReviewMsg"></div></div>`
         : (f.review_notes ? `<div class="note"><b>Back-office note:</b> ${esc(f.review_notes)}</div>` : '')}`;
     // wire checkboxes
     body.querySelectorAll('.cl-check').forEach(cb => cb.addEventListener('change', onCheck));
+    { const exAdd=$('cfExtraAdd'); if(exAdd) exAdd.onclick=()=>addExtraDoc(id); }
+    body.querySelectorAll('.cl-extra-del').forEach(b => b.addEventListener('click', ()=>removeExtraDoc(id, b.getAttribute('data-extra'))));
     if(canReview){ $('cfSaveReview').onclick = () => saveReview(id); }
+    { const ob=$('cfOverrideBtn'); if(ob) ob.onclick=()=>overrideComplete(id); }
+    { const fb=$('cfFinalBtn'); if(fb) fb.onclick=()=>finalApprove(id); }
+    { const c1=$('cfCdaBtn'); if(c1) c1.onclick=()=>generateCDA(id); }
+    { const c2=$('cfCdaBtn2'); if(c2) c2.onclick=()=>generateCDA(id); }
     // wire document uploads
     const pickBtn = $('docPickBtn'), fileInput = $('docFile');
     if(pickBtn){
@@ -910,6 +938,127 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     if(window.__cf) loadDocs(window.__cf.id);
   }
 
+  async function addExtraDoc(id){
+    const el = $('cfExtraName'); if(!el) return;
+    const nm = (el.value||'').trim(); if(!nm) return;
+    const items = window.__cf.items || {};
+    const ex = Array.isArray(items.__extra) ? items.__extra : [];
+    if(!ex.includes(nm)) ex.push(nm);
+    items.__extra = ex; window.__cf.items = items;
+    await sb.from('compliance_files').update({ items }).eq('id', id);
+    openComplianceFile(id);
+  }
+  async function removeExtraDoc(id, nm){
+    const items = window.__cf.items || {};
+    items.__extra = (Array.isArray(items.__extra)?items.__extra:[]).filter(x=>x!==nm);
+    delete items['Other :: '+nm];
+    window.__cf.items = items;
+    await sb.from('compliance_files').update({ items }).eq('id', id);
+    openComplianceFile(id);
+  }
+  function cdaCompute(c){
+    const n=v=>{const x=parseFloat(v);return isNaN(x)?0:x;};
+    const S=n(c.sales), r1=n(c.rate), r2=n(c.refRate), split=n(c.split), flat=n(c.flat);
+    const refBy=c.refBy||'Off the top (both)';
+    const full=S*r1/100, referral=full*r2/100, afterRef=full-referral;
+    let realtor=0, brokerage=0;
+    if(refBy==='Off the top (both)'){ realtor=flat>0?flat:afterRef*split/100; brokerage=afterRef-realtor; }
+    else if(refBy==="Realtor's side"){ const rg=flat>0?flat:full*split/100; realtor=rg-referral; brokerage=full-rg; }
+    else { const rs=flat>0?flat:full*split/100; realtor=rs; brokerage=full-rs-referral; }
+    return {full, referral, afterRef, realtor, brokerage};
+  }
+  async function generateCDA(id, win){
+    const w = win || window.open('', '_blank');
+    const { data:f } = await sb.from('compliance_files').select('*').eq('id',id).single();
+    if(!f){ if(w) try{w.close()}catch(e){}; alert('Transaction not found'); return; }
+    const items=f.items||{}, d=items.__details||{}, c=items.__commission||{}, fin=items.__final||{};
+    const calc=cdaCompute(c);
+    const money=n=>'$'+(Number(n)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+    const E=s=>String(s==null?'':s).replace(/[&<>]/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[x]));
+    const agList=window.__teamAgents||[];
+    const agentName=(agList.find(a=>a.id===f.agent_id)||{}).name||'';
+    const nm=aid=>((agList.find(x=>x.id===aid)||{}).name)||'—';
+    const team=Array.isArray(c.team)?c.team.filter(m=>m&&m.agentId):[];
+    const tot=team.reduce((s,m)=>s+(parseFloat(m.pct)||0),0);
+    let payRows=`<tr><td>The Real Estate Ranch LLC</td><td class="amt">${money(calc.brokerage)}</td></tr>`;
+    if(team.length){ payRows+=team.map(m=>{const p=tot?(parseFloat(m.pct)||0)/tot:0;return `<tr><td>${E(nm(m.agentId))} (agent)</td><td class="amt">${money(calc.realtor*p)}</td></tr>`;}).join(''); }
+    else { payRows+=`<tr><td>${E(agentName||'Agent')} (agent)</td><td class="amt">${money(calc.realtor)}</td></tr>`; }
+    const hasRef = (parseFloat(c.refRate)||0)>0 || (c.refTo&&String(c.refTo).trim());
+    if(hasRef) payRows+=`<tr><td>${E(c.refTo||'Referral')} (referral fee)</td><td class="amt">${money(calc.referral)}</td></tr>`;
+    const blank='<span style="display:inline-block;min-width:200px;border-bottom:1px solid #999">&nbsp;</span>';
+    const refWire = hasRef ? `<h3>Referral — wiring instructions</h3>
+      <table class="fields">
+        <tr><td>Referral brokerage / payee</td><td>${E(c.refTo||'')||blank}</td></tr>
+        <tr><td>Referral fee amount</td><td>${money(calc.referral)}</td></tr>
+        <tr><td>Bank name</td><td>${blank}</td></tr>
+        <tr><td>Routing number</td><td>${blank}</td></tr>
+        <tr><td>Account number</td><td>${blank}</td></tr>
+        <tr><td>Wiring address</td><td>${blank}</td></tr>
+      </table>` : '';
+    const total = calc.brokerage + calc.realtor + (hasRef?calc.referral:0);
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>CDA — ${E(f.deal||'')}</title>
+    <style>
+      body{font-family:Inter,Arial,sans-serif;color:#161616;max-width:780px;margin:28px auto;padding:0 26px;font-size:13px}
+      .head{text-align:center;border-bottom:3px solid #C08A24;padding-bottom:10px;margin-bottom:16px}
+      .head .co{font-family:'Zilla Slab',Georgia,serif;font-size:22px;font-weight:700}
+      .head .t{font-size:13px;letter-spacing:.5px;text-transform:uppercase;color:#555;margin-top:2px}
+      .head .addr{font-size:11px;color:#777;margin-top:4px}
+      .row{display:flex;gap:24px;margin:7px 0}.row>div{flex:1}.lbl{color:#555}
+      .fill{border-bottom:1px solid #999;min-width:140px;display:inline-block}
+      hr{border:none;border-top:1px solid #000;margin:12px 0}
+      h3{font-family:'Zilla Slab',Georgia,serif;font-size:15px;margin:18px 0 6px}
+      table{width:100%;border-collapse:collapse;margin:6px 0}
+      td{border:1px solid #ccc;padding:7px 10px;vertical-align:top}
+      table.pay td.amt{text-align:right;width:28%;font-variant-numeric:tabular-nums}
+      table.pay tr.tot td{font-weight:700;background:#E7F4EC}
+      table.fields td:first-child{background:#f4efe6;width:40%;color:#333}
+      .gross{font-size:15px;font-weight:700;margin:12px 0;padding:9px 11px;background:#f4efe6;border:1px solid #ccc;display:flex;justify-content:space-between}
+      .sig{margin-top:30px;display:flex;gap:40px}.sig div{flex:1;border-top:1px solid #161616;padding-top:5px;font-size:11px;color:#555}
+      .stamp{margin-top:16px;font-size:12px;color:#2a6}
+      .note{font-size:10.5px;color:#888;margin-top:18px}
+      @media print{.noprint{display:none}}
+    </style></head><body>
+    <div class="head"><div class="co">The Real Estate Ranch</div><div class="t">Commission Disbursement Authorization (CDA)</div><div class="addr">6 Desta Drive, Suite 1260, Midland, TX 79705 · (432) 688-8200 · therealestateranch.com</div></div>
+    <div class="row"><div><span class="lbl">Title Company:</span> <span class="fill"></span></div><div><span class="lbl">GF / Escrow #:</span> <span class="fill"></span></div></div>
+    <div class="row"><div><span class="lbl">Escrow Officer:</span> <span class="fill"></span></div><div><span class="lbl">Phone:</span> <span class="fill"></span></div></div>
+    <div class="row"><div><span class="lbl">Email:</span> <span class="fill"></span></div></div>
+    <div class="row"><div><span class="lbl">Property Address:</span> ${E(d.address||'')}</div></div>
+    <hr>
+    <div class="row"><div><span class="lbl">Closing Date:</span> ${E(c.close||'')}</div><div><span class="lbl">Sales Price:</span> ${c.sales?money(c.sales):'$'}</div></div>
+    <div class="row"><div><span class="lbl">Buyer:</span> ${E(d.client||'')}</div><div><span class="lbl">Seller:</span> <span class="fill"></span></div></div>
+    <div class="gross"><span>GROSS COMMISSION TOTAL</span><span>${money(calc.full)}</span></div>
+    <h3>Pay Directly To</h3>
+    <table class="pay">${payRows}<tr><td style="color:#aaa">&nbsp;</td><td class="amt" style="color:#aaa">&nbsp;</td></tr><tr class="tot"><td>Total Payouts</td><td class="amt">${money(total)}</td></tr></table>
+    ${refWire}
+    <div class="stamp">✅ Final approved &amp; figures verified by <b>${E(fin.by||'')}</b> on <b>${E(fin.at||'')}</b>.</div>
+    <div class="sig"><div>Broker signature / date</div><div>Title / escrow officer</div></div>
+    <p class="note">Generated by The Real Estate Ranch CRM from the transaction's saved commission breakdown. Brian Savage double-checks CDA figures; Thomas, Chana or Lindsay may approve if Brian is unavailable. Verify all figures before disbursement.</p>
+    <div class="noprint" style="margin-top:18px"><button onclick="window.print()">Print / Save as PDF</button></div>
+    </body></html>`;
+    if(!w){ alert('Pop-up blocked — allow pop-ups for this site to open the CDA.'); return; }
+    w.document.open(); w.document.write(html); w.document.close();
+  }
+  async function overrideComplete(id){
+    if(!confirm('Override: mark this file\'s full checklist complete and set status to Approved?\n\nUse when the paperwork is handled outside the system. Allowed for Lindsay, Thomas, Chana and Brian.')) return;
+    const items = window.__cf.items || {};
+    (window.__cfForms||[]).forEach(k=>{ items[k]=true; });
+    items.__override = { by:(profile&&(profile.full_name||profile.email))||'back office', at:new Date().toISOString().slice(0,10) };
+    window.__cf.items = items;
+    const { error } = await sb.from('compliance_files').update({ items, status:'Approved', reviewer_id:userId }).eq('id', id);
+    if(error){ alert(error.message); return; }
+    openComplianceFile(id);
+  }
+  async function finalApprove(id){
+    if(!confirm('Give FINAL approval? This clears the file for payment and generates the CDA.\n\nBrian Savage double-checks the figures; Thomas, Chana or Lindsay may approve if Brian is unavailable.')) return;
+    const w=window.open('', '_blank');
+    const items=window.__cf.items||{};
+    items.__final={ by:(profile&&(profile.full_name||profile.email))||'back office', at:new Date().toISOString().slice(0,10) };
+    window.__cf.items=items;
+    const { error }=await sb.from('compliance_files').update({ items, status:'Final Approved', reviewer_id:userId }).eq('id',id);
+    if(error){ if(w) try{w.close()}catch(e){}; alert(error.message); return; }
+    await generateCDA(id, w);
+    openComplianceFile(id);
+  }
   async function onCheck(e){
     const fn = e.target.getAttribute('data-key') || e.target.getAttribute('data-form');
     window.__cf.items[fn] = e.target.checked;
@@ -1427,7 +1576,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     if(txErr){ prodHtml=`<div class="msg err">${esc(txErr.message)}</div>`; }
     else {
       const counts={}; const bump=k=>{ k=k||'unassigned'; counts[k]=counts[k]||{total:0,approved:0,listings:0}; return counts[k]; };
-      (tx||[]).forEach(t=>{ const c=bump(t.agent_id); c.total++; if(t.status==='Approved') c.approved++; });
+      (tx||[]).forEach(t=>{ const c=bump(t.agent_id); c.total++; if(t.status==='Approved'||t.status==='Final Approved') c.approved++; });
       (lp||[]).forEach(p=>{ bump(p.agent_id).listings++; });
       const keys=Object.keys(counts).sort((a,b)=>(counts[b].total+counts[b].listings)-(counts[a].total+counts[a].listings));
       if(!keys.length){ prodHtml='<div class="empty">No transactions or listings yet.</div>'; }
