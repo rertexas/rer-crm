@@ -710,20 +710,31 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     $('modalMsg').innerHTML = '';
     $('modal').classList.remove('hidden');
     const { data: types } = await sb.from('transaction_types').select('id,name').order('name');
-    const opts = (types||[]).map(t=>`<option value="${esc(t.name)}">${esc(t.name)}</option>`).join('');
+    // base categories = the part before ' — ' (strips the Listing/Closing suffix)
+    const bases = [...new Set((types||[]).map(t=>String(t.name).split(' — ')[0]))];
+    const opts = bases.map(b=>`<option value="${esc(b)}">${esc(b)}</option>`).join('');
     $('modalBody').innerHTML = `
-      <label>Transaction type *</label>
+      <label>Transaction category *</label>
       <select id="f_type"><option value="">— choose —</option>${opts}</select>
+      <label style="margin-top:12px">Who do you represent? *</label>
+      <div style="display:flex;gap:20px;align-items:center;margin:4px 0 2px">
+        <label style="display:inline-flex;gap:6px;align-items:center;cursor:pointer;font-size:14px"><input type="checkbox" id="f_rep_seller"><span>Seller <span style="color:var(--muted)">(listing side)</span></span></label>
+        <label style="display:inline-flex;gap:6px;align-items:center;cursor:pointer;font-size:14px"><input type="checkbox" id="f_rep_buyer"><span>Buyer <span style="color:var(--muted)">(buyer side)</span></span></label>
+      </div>
+      <div style="color:var(--muted);font-size:12px;margin-bottom:8px">Check <b>both</b> if you're acting as <b>Intermediary</b> — you'll fill out both the listing and the buyer checklists.</div>
       <label>Deal / property name *</label>
       <input id="f_deal" type="text" placeholder="e.g. 320ac Monahans Ranch — Carter">`;
     $('saveBtn').onclick = saveTxn;
   }
   async function saveTxn(){
     const type = $('f_type').value, deal = $('f_deal').value.trim();
-    if(!type){ $('modalMsg').innerHTML = `<div class="msg err">Pick a transaction type.</div>`; return; }
+    const repSeller = $('f_rep_seller') && $('f_rep_seller').checked, repBuyer = $('f_rep_buyer') && $('f_rep_buyer').checked;
+    if(!type){ $('modalMsg').innerHTML = `<div class="msg err">Pick a transaction category.</div>`; return; }
+    if(!repSeller && !repBuyer){ $('modalMsg').innerHTML = `<div class="msg err">Pick who you represent — Seller, Buyer, or both.</div>`; return; }
     if(!deal){ $('modalMsg').innerHTML = `<div class="msg err">Enter a deal name.</div>`; return; }
+    const rep = (repSeller&&repBuyer)?'both':(repSeller?'seller':'buyer');
     $('modalMsg').innerHTML = '<div class="loado">Creating…</div>';
-    const { data, error } = await sb.from('compliance_files').insert({ company_id:companyId, agent_id:agentId, type, deal, status:'Submitted', items:{} }).select('id').single();
+    const { data, error } = await sb.from('compliance_files').insert({ company_id:companyId, agent_id:agentId, type, deal, status:'Submitted', items:{__rep:rep} }).select('id').single();
     if(error){ $('modalMsg').innerHTML = `<div class="msg err">${error.message}</div>`; return; }
     closeModal();
     openComplianceFile(data.id);
@@ -733,13 +744,33 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const body = $('viewBody'); $('viewTitle').textContent = 'Transaction'; body.innerHTML = '<div class="loado">Loading…</div>';
     const { data: f, error } = await sb.from('compliance_files').select('*').eq('id', id).single();
     if(error){ body.innerHTML = `<div class="msg err">${error.message}</div>`; return; }
-    const { data: tt } = await sb.from('transaction_types').select('required_forms').eq('name', f.type).limit(1).maybeSingle();
-    const __rf = (tt && tt.required_forms) ? tt.required_forms : [];
-    const __sections = Array.isArray(__rf) ? [{name:'', forms:__rf}] : Object.keys(__rf).map(k=>({name:k, forms:(__rf[k]||[])}));
+    const items = f.items || {};
+    const __rep = items.__rep || null;              // 'seller' | 'buyer' | 'both' for combined folders
     const __keyFor = (sec, fn) => sec ? (sec+' :: '+fn) : fn;
     const __isOpt = fn => /include all emails|emails, texts, and correspondence/i.test(fn);
-    const forms = []; __sections.forEach(s=>s.forms.forEach(fn=>{ if(!__isOpt(fn)) forms.push(__keyFor(s.name,fn)); }));
-    const items = f.items || {};
+    const __flat = rf => Array.isArray(rf) ? rf : (rf ? [].concat(...Object.values(rf)) : []);
+    let __sections;
+    if(__rep){
+      // combined folder: load BOTH the Listing and the Buyer/Closing checklists for this category
+      const base = f.type;
+      const { data: tts } = await sb.from('transaction_types').select('name,required_forms').ilike('name', base+' — %');
+      const pick = suf => { const r=(tts||[]).find(t=>t.name===base+' — '+suf); return r?__flat(r.required_forms):[]; };
+      const listingForms = pick('Listing'), closingForms = pick('Closing');
+      __sections = [];
+      if(listingForms.length) __sections.push({name:'Listing', side:'seller', forms:listingForms});
+      if(closingForms.length) __sections.push({name:'Buyer / Closing', side:'buyer', forms:closingForms});
+      if(!__sections.length){
+        const { data: tt } = await sb.from('transaction_types').select('required_forms').eq('name', f.type).limit(1).maybeSingle();
+        const rf=(tt&&tt.required_forms)?tt.required_forms:[]; __sections = Array.isArray(rf)?[{name:'',forms:rf}]:Object.keys(rf).map(k=>({name:k,forms:rf[k]||[]}));
+      }
+    } else {
+      const { data: tt } = await sb.from('transaction_types').select('required_forms').eq('name', f.type).limit(1).maybeSingle();
+      const __rf = (tt && tt.required_forms) ? tt.required_forms : [];
+      __sections = Array.isArray(__rf) ? [{name:'', forms:__rf}] : Object.keys(__rf).map(k=>({name:k, forms:(__rf[k]||[])}));
+    }
+    // gray out the side they don't represent (intermediary = both sides active)
+    const __grayed = sec => !!(__rep && ((__rep==='buyer'&&sec.side==='seller')||(__rep==='seller'&&sec.side==='buyer')));
+    const forms = []; __sections.forEach(s=>{ if(__grayed(s)) return; s.forms.forEach(fn=>{ if(!__isOpt(fn)) forms.push(__keyFor(s.name,fn)); }); });
     const __extra = Array.isArray(items.__extra) ? items.__extra.slice() : [];
     __extra.forEach(nm=>forms.push(__keyFor('Other', nm)));
     const fin = items.__final || null; const ovr = items.__override || null;
@@ -757,11 +788,13 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     let phasesHtml = '';
     __sections.forEach(sec => {
       if(!sec.forms.length) return;
+      const gray = __grayed(sec);
       const reqForms = sec.forms.filter(fn=>!__isOpt(fn));
       const sdone = reqForms.filter(fn=>items[__keyFor(sec.name,fn)]).length;
-      const hdr = sec.name ? `${esc(sec.name)} Checklist — ${sdone}/${reqForms.length}` : `Checklist — ${sdone}/${reqForms.length}`;
-      phasesHtml += `<div class="cl-phase"><h4>${hdr}</h4>` +
-        sec.forms.map(fn => { const k=__keyFor(sec.name,fn); const opt=__isOpt(fn); return `<label class="cl-item ${items[k]?'done':''}"><input type="checkbox" class="cl-check" data-key="${esc(k)}" ${items[k]?'checked':''}><span>${esc(fn)}${opt?' <em style="color:var(--muted);font-style:normal;font-size:11px">(optional)</em>':''}</span><button type="button" onclick="showFormHint(this)" data-hint-form="${esc(fn)}" title="What is this form?" style="margin-left:8px;background:none;border:1px solid #ccc;border-radius:50%;width:18px;height:18px;line-height:1;font-size:11px;color:#C08A24;cursor:pointer;flex:none">?</button></label>`; }).join('') +
+      const base = sec.name ? `${esc(sec.name)} Checklist` : 'Checklist';
+      const hdr = gray ? `${base} <span style="font-weight:400;color:var(--muted);font-size:12px">— not your side</span>` : `${base} — ${sdone}/${reqForms.length}`;
+      phasesHtml += `<div class="cl-phase"${gray?' style="opacity:.45"':''}><h4>${hdr}</h4>` +
+        sec.forms.map(fn => { const k=__keyFor(sec.name,fn); const opt=__isOpt(fn); return `<label class="cl-item ${items[k]?'done':''}"><input type="checkbox" class="cl-check" data-key="${esc(k)}" ${items[k]?'checked':''}${gray?' disabled':''}><span>${esc(fn)}${opt?' <em style="color:var(--muted);font-style:normal;font-size:11px">(optional)</em>':''}</span><button type="button" onclick="showFormHint(this)" data-hint-form="${esc(fn)}" title="What is this form?" style="margin-left:8px;background:none;border:1px solid #ccc;border-radius:50%;width:18px;height:18px;line-height:1;font-size:11px;color:#C08A24;cursor:pointer;flex:none">?</button></label>`; }).join('') +
         `</div>`;
     });
     if(!forms.length) phasesHtml = `<div class="empty">No form list found for "${esc(f.type)}". You can still track its status above.</div>`;
@@ -828,6 +861,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
         <div class="kv">
           <div><b>Deal</b>${esc(f.deal||'—')}</div>
           <div><b>Type</b>${esc(f.type||'—')}</div>
+          ${__rep?`<div><b>Represents</b>${({seller:'Seller — listing side',buyer:'Buyer — buyer side',both:'Both — Intermediary'})[__rep]||'—'}</div>`:''}
           <div><b>Status</b><span class="badge ${badgeClass(f.status)}">${esc(f.status||'Submitted')}</span></div>
         </div>
         <div><b style="font-size:11px;color:var(--muted);text-transform:uppercase">Overall progress — ${done}/${forms.length} (${pct}%)</b></div>
@@ -884,7 +918,34 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const { data, error } = await sb.from('documents').select('*').eq('compliance_file_id', cfId).order('created_at',{ascending:false});
     if(error){ el.innerHTML = `<div class="msg err">${error.message}</div>`; return; }
     if(!data || !data.length){ el.innerHTML = `<div class="empty" style="padding:12px 0">No documents uploaded yet.</div>`; return; }
-    el.innerHTML = data.map(d => `<div class="doc-row"><div class="doc-ic">📄</div><div class="doc-meta"><b>${esc(d.name)}</b><span>${d.size?Math.round(d.size/1024)+' KB · ':''}${new Date(d.created_at).toLocaleDateString()}</span></div><button class="doc-btn" type="button" onclick="viewDoc('${esc(d.path)}')">View</button><button class="doc-btn" type="button" onclick="downloadDoc('${esc(d.path)}','${esc(d.name)}')">Download</button><button class="doc-btn del" type="button" onclick="deleteDoc('${d.id}',this)">Delete</button></div>`).join('');
+    const canReview = profile.tier !== 'agent';
+    const appr = (window.__cf && window.__cf.items && window.__cf.items.__docApprovals) || {};
+    el.innerHTML = data.map(d => {
+      const a = appr[d.id];
+      const stat = a ? `<span class="cf-appr-ok" title="Approved by ${esc(a.by)} on ${esc(a.at)}">✓ Approved · ${esc(a.by)}</span>` : `<span style="color:#B23B2E;font-size:12px;font-weight:600">Pending approval</span>`;
+      const btn = canReview ? (a
+        ? `<button class="doc-btn" type="button" onclick="unapproveDoc('${d.id}',this)">Unapprove</button>`
+        : `<button class="doc-btn" style="border-color:var(--green);color:var(--green)" type="button" onclick="approveDoc('${d.id}',this)">Approve</button>`) : '';
+      return `<div class="doc-row"><div class="doc-ic">📄</div><div class="doc-meta"><b>${esc(d.name)}</b><span>${d.size?Math.round(d.size/1024)+' KB · ':''}${new Date(d.created_at).toLocaleDateString()} · ${stat}</span></div><button class="doc-btn" type="button" onclick="viewDoc('${esc(d.path)}')">View</button><button class="doc-btn" type="button" onclick="downloadDoc('${esc(d.path)}','${esc(d.name)}')">Download</button>${btn}<button class="doc-btn del" type="button" onclick="deleteDoc('${d.id}',this)">Delete</button></div>`;
+    }).join('');
+  }
+  async function approveDoc(docId, btn){
+    if(!window.__cf) return;
+    const nm = (profile && (profile.full_name||profile.email)) || 'back office';
+    window.__cf.items.__docApprovals = window.__cf.items.__docApprovals || {};
+    window.__cf.items.__docApprovals[docId] = { by: nm, at: new Date().toISOString().slice(0,10) };
+    if(btn) btn.disabled = true;
+    const { error } = await sb.from('compliance_files').update({ items: window.__cf.items }).eq('id', window.__cf.id);
+    if(error){ alert(error.message); if(btn) btn.disabled=false; return; }
+    loadDocs(window.__cf.id);
+  }
+  async function unapproveDoc(docId, btn){
+    if(!window.__cf || !(window.__cf.items.__docApprovals)) return loadDocs(window.__cf && window.__cf.id);
+    delete window.__cf.items.__docApprovals[docId];
+    if(btn) btn.disabled = true;
+    const { error } = await sb.from('compliance_files').update({ items: window.__cf.items }).eq('id', window.__cf.id);
+    if(error){ alert(error.message); if(btn) btn.disabled=false; return; }
+    loadDocs(window.__cf.id);
   }
   const FORM_HINTS=[
     [/IABS|information about broker/i,"TREC Information About Brokerage Services. Give it at your first substantive communication about a property, and turn in the acknowledged copy. (Phase 1)"],
