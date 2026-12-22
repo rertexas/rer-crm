@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <title>The Real Estate Ranch</title>
 <link href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -18,7 +19,7 @@
   #login{min-height:100vh;display:grid;place-items:center;padding:20px;background:var(--ink)}
   .card{background:var(--panel);border:2px solid #161616;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.28);width:100%;max-width:380px;padding:30px 28px}
   .logo{width:44px;height:44px;border-radius:10px;background:var(--orange);color:#fff;display:grid;place-items:center;font-family:'Zilla Slab';font-weight:700;font-size:22px;margin-bottom:14px}
-  .rer-logo{background:#fff url('real%20estate%20ranch%20logo%20.jpg') center/contain no-repeat;border-radius:10px;border:1px solid rgba(0,0,0,.08)}
+  .rer-logo{background:url('real%20estate%20ranch%20logo%20.jpg') center/contain no-repeat;filter:invert(1);mix-blend-mode:screen}
   .brand-name{font-size:20px;font-weight:700}
   .brand-tag{color:var(--orange);font-size:12.5px;margin-bottom:20px;font-weight:600}
   label{display:block;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 5px}
@@ -90,6 +91,17 @@
   .cl-item{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-bottom:1px solid var(--line);font-size:13.5px}
   .cl-item input{width:18px;height:18px;flex:none;margin-top:1px;accent-color:var(--orange)}
   .cl-item.done{opacity:.6;text-decoration:line-through}
+  .cl-wrap{border-bottom:1px solid var(--line)}
+  .cl-wrap .cl-item{border-bottom:none}
+  .cf-sub{padding:0 10px 8px 38px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .cf-atts{display:flex;flex-wrap:wrap;gap:6px;width:100%}
+  .cf-att{display:inline-flex;align-items:center;gap:4px;background:#F3F1EA;border:1px solid var(--line);border-radius:6px;padding:2px 6px;font-size:12px}
+  .cf-att a{color:#161616;text-decoration:none}
+  .cf-att-del{background:none;border:none;color:#b00;cursor:pointer;font-size:14px;line-height:1;padding:0 2px}
+  .cf-upl{background:#fff;border:1px solid #C08A24;color:#8a5a12;border-radius:6px;padding:3px 9px;font-size:12px;cursor:pointer}
+  .cf-appr{background:var(--green);border:1px solid var(--green);color:#fff;border-radius:6px;padding:3px 9px;font-size:12px;cursor:pointer}
+  .cf-appr-ok{color:var(--green);font-size:12px;font-weight:600}
+  .cf-unappr{background:none;border:1px solid var(--line);color:var(--muted);border-radius:6px;padding:2px 7px;font-size:11px;cursor:pointer}
   .prog{height:8px;background:var(--line);border-radius:5px;overflow:hidden;margin:4px 0 14px}
   .prog > i{display:block;height:100%;background:var(--orange)}
   .backbtn{background:none;border:none;color:var(--orange);font:inherit;font-weight:600;cursor:pointer;padding:0;margin-bottom:12px;font-size:13.5px}
@@ -171,7 +183,7 @@
 <!-- APP -->
 <div id="app" class="hidden">
   <aside class="sidebar">
-    <div class="sb-brand"><div class="rer-logo" style="width:100%;height:82px"></div></div>
+    <div class="sb-brand"><div class="rer-logo" style="width:100%;height:118px"></div></div>
     <nav class="nav" id="nav"></nav>
     <div class="sb-foot">
       <div id="whoami">—</div>
@@ -247,7 +259,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       {v:'listings',t:'Listings',special:'listings'},
     ]},
     {label:'Deals', items:[
-      {v:'compliance',t:'Transactions',special:'compliance'},
+      {v:'compliance',t:'Compliance',special:'compliance'},
     ]},
     {label:'Money', items:[
       {v:'commission',t:'Commission',special:'commission',boAdmin:true},
@@ -354,6 +366,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   async function renderView(v) {
     const m = ALL[v]; if(!m) return;
     curView = v;
+    window.__complFilterAgent = (arguments[1] && arguments[1].agent) || null;
     $('viewTitle').textContent = m.t;
     const body = $('viewBody'); body.innerHTML = '<div class="loado">Loading…</div>';
     try {
@@ -543,7 +556,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       <div class="stats">
         <div class="stat"><div class="k">${isAgent?'My Leads':'Leads'}</div><div class="v">${leads}</div></div>
         <div class="stat"><div class="k">Listings</div><div class="v">${props}</div></div>
-        <div class="stat"><div class="k">Transactions</div><div class="v">${compl}</div></div>
+        <div class="stat"><div class="k">Compliance</div><div class="v">${compl}</div></div>
         <div class="stat"><div class="k">Contacts</div><div class="v">${contacts}</div></div>
         <div class="stat"><div class="k">Open Tasks</div><div class="v">${tasks}</div></div>
         <div class="stat"><div class="k">Transaction Types</div><div class="v">${types}</div></div>
@@ -555,7 +568,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       </div>
       <div class="panel">
         <h3>Compliance at a glance</h3>
-        <p>Open a transaction, pick its type, and the matching <b>TXR/TREC checklist</b> loads automatically — with a <b>Closing Checklist</b> and a <b>Listing Checklist</b> section. Check items off as you turn them in; back office reviews and approves. Go to <b>Transactions</b> to start.</p>
+        <p>Open a transaction, pick its type, and the matching <b>TXR/TREC checklist</b> loads automatically — with a <b>Closing Checklist</b> and a <b>Listing Checklist</b> section. Check items off as you turn them in; back office reviews and approves. Go to <b>Compliance</b> to start.</p>
       </div>
       <div class="panel"><h3>Quick links</h3>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
@@ -635,7 +648,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       else if(!rows.length){ el.innerHTML = '<div class="empty">No listings match your search.</div>'; }
       else { el.innerHTML = `<div class="lgrid">${rows.map(r=>{
         const cover=coverBy[r.id]||'';
-        const meta=[r.acreage?(r.acreage+' ac'):'', r.type].filter(Boolean).join(' · ');
+        const meta=[r.acreage?(r.acreage+' ac'):'', r.type, r.date_listed?('Listed '+r.date_listed):''].filter(Boolean).join(' · ');
         const loc=[r.city,r.state].filter(Boolean).join(', ');
         return `<div class="lcard" onclick="openListing('${r.id}')">
           <div class="lcard-img" style="${cover?`background-image:url('${esc(cover)}')`:''}">${cover?'':'No photo'}<span class="lcard-badge">${esc(r.status||'')}</span></div>
@@ -655,8 +668,14 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   }
 
   // ---- COMPLIANCE / TRANSACTIONS ----
+  function viewAgentTxns(agentId){ renderView('compliance', {agent: agentId}); }
   async function renderCompliance(body) {
-    const { data, error } = await sb.from('compliance_files').select('*').order('created_at',{ascending:false}).limit(200);
+    const af = window.__complFilterAgent || null;
+    let qb = sb.from('compliance_files').select('*');
+    if(af) qb = qb.eq('agent_id', af);
+    const { data, error } = await qb.order('created_at',{ascending:false}).limit(200);
+    let afName='';
+    if(af){ try{ const {data:ag}=await sb.from('agents').select('name').eq('id',af).maybeSingle(); afName=ag&&ag.name?ag.name:''; }catch(e){} }
     const types = await count('transaction_types');
     let list;
     if (error) list = `<div class="msg err">${error.message}</div>`;
@@ -681,7 +700,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
         </div>
         <p style="margin-top:10px">Open a transaction below to see its checklist. ${types} transaction types are loaded from your 2026 TXR/TREC checklists. Check off each form as it's turned in; back office sets the review status.</p>
       </div>
-      <div class="panel"><h3>Transactions</h3>${list}</div>`;
+      <div class="panel"><h3>Compliance${af?' — '+esc(afName||'agent'):''}</h3>${af?`<div style="margin-bottom:10px"><button type="button" onclick="renderView('compliance')" style="background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer">← Show all</button></div>`:''}${list}</div>`;
   }
 
   async function openTxnForm(){
@@ -803,7 +822,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
         <div id="shareMsg" style="margin-top:8px"></div>
       </div>`;
     body.innerHTML = `
-      <button class="backbtn" onclick="renderView('compliance')">← Back to Transactions</button>
+      <button class="backbtn" onclick="renderView('compliance')">← Back to Compliance</button>
       ${fin?`<div class="note" style="background:#E7F4EC;border-color:var(--green)"><b>✅ Final approved</b> by ${esc(fin.by)} on ${esc(fin.at)} — Commission Disbursement Authorization generated.${canFinalApprove()?` <button class="btn-add sec" id="cfCdaBtn" style="margin-left:8px">📄 View / regenerate CDA</button>`:''}</div>`:''}
       <div class="panel">
         <div class="kv">
@@ -865,7 +884,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const { data, error } = await sb.from('documents').select('*').eq('compliance_file_id', cfId).order('created_at',{ascending:false});
     if(error){ el.innerHTML = `<div class="msg err">${error.message}</div>`; return; }
     if(!data || !data.length){ el.innerHTML = `<div class="empty" style="padding:12px 0">No documents uploaded yet.</div>`; return; }
-    el.innerHTML = data.map(d => `<div class="doc-row"><div class="doc-ic">📄</div><div class="doc-meta"><b>${esc(d.name)}</b><span>${d.size?Math.round(d.size/1024)+' KB · ':''}${new Date(d.created_at).toLocaleDateString()}</span></div><button class="doc-btn" type="button" onclick="viewDoc('${esc(d.path)}')">View</button><button class="doc-btn del" type="button" onclick="deleteDoc('${d.id}',this)">Delete</button></div>`).join('');
+    el.innerHTML = data.map(d => `<div class="doc-row"><div class="doc-ic">📄</div><div class="doc-meta"><b>${esc(d.name)}</b><span>${d.size?Math.round(d.size/1024)+' KB · ':''}${new Date(d.created_at).toLocaleDateString()}</span></div><button class="doc-btn" type="button" onclick="viewDoc('${esc(d.path)}')">View</button><button class="doc-btn" type="button" onclick="downloadDoc('${esc(d.path)}','${esc(d.name)}')">Download</button><button class="doc-btn del" type="button" onclick="deleteDoc('${d.id}',this)">Delete</button></div>`).join('');
   }
   const FORM_HINTS=[
     [/IABS|information about broker/i,"TREC Information About Brokerage Services. Give it at your first substantive communication about a property, and turn in the acknowledged copy. (Phase 1)"],
@@ -929,6 +948,11 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const { data, error } = await sb.storage.from('documents').createSignedUrl(path, 3600);
     if(error){ alert(error.message); return; }
     window.open(data.signedUrl, '_blank');
+  }
+  async function downloadDoc(path, name){
+    const { data, error } = await sb.storage.from('documents').createSignedUrl(path, 3600, { download: name || true });
+    if(error){ alert(error.message); return; }
+    const a=document.createElement('a'); a.href=data.signedUrl; a.download=name||''; document.body.appendChild(a); a.click(); a.remove();
   }
   async function deleteDoc(id, btn){
     if(!confirm('Delete this document? This cannot be undone.')) return;
@@ -1580,7 +1604,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       (lp||[]).forEach(p=>{ bump(p.agent_id).listings++; });
       const keys=Object.keys(counts).sort((a,b)=>(counts[b].total+counts[b].listings)-(counts[a].total+counts[a].listings));
       if(!keys.length){ prodHtml='<div class="empty">No transactions or listings yet.</div>'; }
-      else prodHtml=`<div class="tablewrap"><table><thead><tr><th>Realtor</th><th>Transactions</th><th>Approved</th><th>Listings</th></tr></thead><tbody>${keys.map(k=>`<tr><td>${k==='unassigned'?'<span style="color:var(--muted)">Unassigned</span>':esc(agNameOf(k))}</td><td><b>${counts[k].total}</b></td><td>${counts[k].approved}</td><td>${counts[k].listings}</td></tr>`).join('')}</tbody></table></div>`;
+      else prodHtml=`<div class="tablewrap"><table><thead><tr><th>Realtor</th><th>Transactions</th><th>Approved</th><th>Listings</th></tr></thead><tbody>${keys.map(k=>`<tr><td>${k==='unassigned'?'<span style="color:var(--muted)">Unassigned</span>':`<a href="#" onclick="viewAgentTxns('${k}');return false;" style="color:var(--orange);text-decoration:none;font-weight:600">${esc(agNameOf(k))}</a>`}</td><td><b>${counts[k].total}</b></td><td>${counts[k].approved}</td><td>${counts[k].listings}</td></tr>`).join('')}</tbody></table></div>`;
     }
     body.innerHTML=`
       <div class="panel"><h3>Licenses &amp; commission splits</h3>
@@ -1597,7 +1621,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const row=(l,v)=>(v===null||v===undefined||v==='')?'':`<div><b>${l}</b>${esc(String(v))}</div>`;
     const addr=[p.address,p.unit,p.city,p.state,p.zip].filter(Boolean).join(', ');
     const schools=[p.elementary_school,p.junior_high,p.high_school].filter(Boolean).join(' / ');
-    const kv=[['Realtor',p.realtor],['Agent phone',p.realtor_phone],['Agent email',p.realtor_email],['Type',p.type],['Status',p.status],['List price',p.price?('$'+Number(p.price).toLocaleString()):''],['Sold price',p.sold_price?('$'+Number(p.sold_price).toLocaleString()):''],['Acres',p.acreage],['MLS #',p.mls_number],['CAD #',p.cad_number],['County',p.county],['Subdivision',p.subdivision],['Address',addr],['Beds',p.bedrooms],['Baths',p.bathrooms],['Sq ft',p.living_area_sqft],['Year built',p.year_built],['Zoning',p.zoning],['Restrictions',p.restrictions],['Schools',schools]].map(([l,v])=>row(l,v)).join('');
+    const kv=[['Realtor',p.realtor],['Agent phone',p.realtor_phone],['Agent email',p.realtor_email],['Category',p.type],['Status',p.status],['Date listed',p.date_listed],['List price',p.price?('$'+Number(p.price).toLocaleString()):''],['Sold price',p.sold_price?('$'+Number(p.sold_price).toLocaleString()):''],['Acres',p.acreage],['MLS #',p.mls_number],['CAD #',p.cad_number],['County',p.county],['Subdivision',p.subdivision],['Address',addr],['Beds',p.bedrooms],['Baths',p.bathrooms],['Sq ft',p.living_area_sqft],['Year built',p.year_built],['Zoning',p.zoning],['Restrictions',p.restrictions],['Schools',schools]].map(([l,v])=>row(l,v)).join('');
     body.innerHTML=`
       <button class="backbtn" onclick="renderView('listings')">← Back to Listings</button>
       <div class="panel"><h3>${esc(p.name||'Listing')}</h3><div class="kv">${kv}</div>
