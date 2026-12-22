@@ -367,6 +367,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const m = ALL[v]; if(!m) return;
     curView = v;
     window.__complFilterAgent = (arguments[1] && arguments[1].agent) || null;
+    if(v!=='compliance') window.__naPopped = false;
     $('viewTitle').textContent = m.t;
     const body = $('viewBody'); body.innerHTML = '<div class="loado">Loading…</div>';
     try {
@@ -691,8 +692,15 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       }).join('');
       list = `<div class="tablewrap"><table><thead><tr><th>Deal</th><th>Type</th><th>Status</th><th>Docs turned in</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     }
+    const needs = (data||[]).filter(r => String(r.status||'')==='Needs Attention');
+    let __ttByName = {};
+    if(needs.length){ try{ const { data: ttRows } = await sb.from('transaction_types').select('name,required_forms'); (ttRows||[]).forEach(t=>__ttByName[t.name]=t.required_forms); }catch(e){} }
+    needs.forEach(r=>{ r.__missing = reqMissing(r, __ttByName); });
+    const missLine = r => (r.__missing && r.__missing.length) ? `<div style="font-size:12px;color:#8a5a12;margin-top:3px"><b>Still needed:</b> ${esc(r.__missing.slice(0,3).join(', '))}${r.__missing.length>3?` <span style="color:#666">+${r.__missing.length-3} more</span>`:''}</div>` : '';
+    const naBanner = needs.length ? `<div class="note" style="background:#FFF4E0;border-color:#C08A24;margin-bottom:14px"><b>⚠️ ${needs.length} file${needs.length>1?'s':''} need${needs.length>1?'':'s'} your attention</b> <span style="color:#666;font-size:12.5px">— back office flagged these; click one to open it and fix.</span><div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">${needs.map(r=>`<div class="clickable" onclick="openComplianceFile('${r.id}')" style="cursor:pointer;padding:7px 9px;background:#fff;border:1px solid var(--line);border-radius:8px"><b>${esc(r.deal||'—')}</b> <span class="badge att">Needs Attention</span>${r.review_notes?`<div style="font-size:12.5px;color:#444;margin-top:3px">${esc(r.review_notes)}</div>`:''}${missLine(r)}</div>`).join('')}</div></div>` : '';
     body.innerHTML = `
       <div class="addbar"><button class="btn-add" type="button" onclick="openTxnForm()">+ New Transaction</button></div>
+      ${naBanner}
       <div class="panel"><h3>Compliance as you go — two checklists per deal</h3>
         <div class="phasebar">
           <div class="phase"><b>Listing Checklist</b><span>Seller / landlord side — listing agreement, IABS, seller's disclosure, CMA</span></div>
@@ -701,6 +709,50 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
         <p style="margin-top:10px">Open a transaction below to see its checklist. ${types} transaction types are loaded from your 2026 TXR/TREC checklists. Check off each form as it's turned in; back office sets the review status.</p>
       </div>
       <div class="panel"><h3>Compliance${af?' — '+esc(afName||'agent'):''}</h3>${af?`<div style="margin-bottom:10px"><button type="button" onclick="renderView('compliance')" style="background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer">← Show all</button></div>`:''}${list}</div>`;
+    if(!af && !window.__naPopped && needs.length){ showNeedsAttention(needs); window.__naPopped = true; }
+  }
+  function reqMissing(f, ttByName){
+    const items=f.items||{}; const rep=items.__rep||null;
+    const isOpt=fn=>/include all emails|emails, texts, and correspondence/i.test(fn);
+    const keyFor=(sec,fn)=>sec?(sec+' :: '+fn):fn;
+    const flat=rf=>Array.isArray(rf)?rf:(rf?[].concat(...Object.values(rf)):[]);
+    let secs=[];
+    if(rep){
+      const base=f.type, L=ttByName[base+' — Listing'], C=ttByName[base+' — Closing'];
+      if(L && rep!=='buyer') secs.push({name:'Listing',forms:flat(L)});
+      if(C && rep!=='seller') secs.push({name:'Buyer / Closing',forms:flat(C)});
+      if(!secs.length && ttByName[base]){ const rf=ttByName[base]; secs=Array.isArray(rf)?[{name:'',forms:rf}]:Object.keys(rf).map(k=>({name:k,forms:rf[k]})); }
+    } else if(ttByName[f.type]){
+      const rf=ttByName[f.type]; secs=Array.isArray(rf)?[{name:'',forms:rf}]:Object.keys(rf).map(k=>({name:k,forms:rf[k]}));
+    }
+    const miss=[];
+    secs.forEach(s=>flat(s.forms).forEach(fn=>{ if(isOpt(fn))return; if(!items[keyFor(s.name,fn)]) miss.push(fn); }));
+    return miss;
+  }
+  function showNeedsAttention(list){
+    if(!list || !list.length) return;
+    let o=document.getElementById('naPop'); if(o)o.remove();
+    o=document.createElement('div'); o.id='naPop';
+    o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px';
+    const card=document.createElement('div'); card.style.cssText='background:#fff;max-width:460px;width:100%;border-radius:12px;padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.3);max-height:85vh;overflow:auto';
+    const t=document.createElement('div'); t.style.cssText='font-weight:700;font-size:16px;margin-bottom:4px;color:#161616'; t.textContent='⚠️ '+list.length+' file'+(list.length>1?'s':'')+' need'+(list.length>1?'':'s')+' your attention';
+    const sub=document.createElement('div'); sub.style.cssText='font-size:12.5px;color:#666;margin-bottom:12px'; sub.textContent='Back office flagged these. Click one to open it and see what to fix.';
+    card.appendChild(t); card.appendChild(sub);
+    list.forEach(r=>{
+      const row=document.createElement('div'); row.style.cssText='padding:10px;border:1px solid #e5e2d9;border-radius:8px;margin-bottom:8px;cursor:pointer;background:#FFF8EC';
+      const d=document.createElement('div'); d.style.cssText='font-weight:700;font-size:14px;color:#161616'; d.textContent=r.deal||'Transaction';
+      row.appendChild(d);
+      if(r.review_notes){ const n=document.createElement('div'); n.style.cssText='font-size:13px;color:#444;margin-top:3px'; n.textContent=r.review_notes; row.appendChild(n); }
+      if(r.__missing && r.__missing.length){ const m=document.createElement('div'); m.style.cssText='font-size:12px;color:#8a5a12;margin-top:4px'; m.textContent='Still needed: '+r.__missing.slice(0,4).join(', ')+(r.__missing.length>4?' +'+(r.__missing.length-4)+' more':''); row.appendChild(m); }
+      row.addEventListener('click',()=>{ o.remove(); openComplianceFile(r.id); });
+      card.appendChild(row);
+    });
+    const bar=document.createElement('div'); bar.style.cssText='text-align:right;margin-top:8px';
+    const ok=document.createElement('button'); ok.type='button'; ok.textContent='Got it'; ok.style.cssText='background:#161616;color:#fff;border:none;border-radius:8px;padding:8px 16px;cursor:pointer';
+    ok.addEventListener('click',()=>o.remove());
+    bar.appendChild(ok); card.appendChild(bar); o.appendChild(card);
+    o.addEventListener('click',e=>{ if(e.target===o)o.remove(); });
+    document.body.appendChild(o);
   }
 
   async function openTxnForm(){
