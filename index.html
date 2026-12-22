@@ -946,7 +946,16 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
         <div><b style="font-size:11px;color:var(--muted);text-transform:uppercase">Overall progress — ${done}/${forms.length} (${pct}%)</b></div>
         <div class="prog"><i style="width:${pct}%"></i></div>
       </div>
-      <div class="panel"><h3>Document checklist</h3>${phasesHtml}</div>
+      <div class="panel"><h3>Document checklist</h3>
+        <details style="margin-bottom:12px;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:#FAF8F2">
+          <summary style="cursor:pointer;font-weight:600;font-size:13px">📋 Rules &amp; deadlines for every file</summary>
+          <div style="font-size:12.5px;color:#444;margin-top:8px;line-height:1.55">
+            <b>Every file:</b> every party signs and initials every page that calls for it (co-buyers, co-tenants and spouses included); the address, names, price or rent, earnest money, commission % and closing date match across every document; all commission is paid to <b>The Real Estate Ranch, LLC (lic. 9007202)</b>, never the agent directly; forms carry RER as broker, not an individual or a former brokerage.<br><br>
+            <b>Phase deadlines:</b> <b>Phase 1</b> within 2 business days of signing the IABS and the rep or listing agreement · <b>Phase 2</b> within 2 business days of the effective date · <b>Phase 3</b> within 2 business days of closing or lease signing (5 business days for items that depend on the other side). The commission check is released only when Phase 3 is approved.<br><br>
+            <b>MLS (PBBOR, amended 05/06/2026):</b> a listing goes into the MLS within 2 business days of the seller signing; the listing broker reports the closing and sold price within 48 hours; when RER is the buyer's agent the other side has up to 48 hours more after our notice. MLS violations not cured within 2 business days draw a <b>$200 fine</b>.
+          </div>
+        </details>
+        ${phasesHtml}</div>
       ${detailsPanel}
       <div class="panel"><h3>Signed documents</h3>
         <p style="color:var(--muted);font-size:13px;margin-bottom:12px">Upload the actual PDFs or scans — disclosures, contracts, surveys, title, referral agreements, team-split agreements. Only your brokerage can see these.</p>
