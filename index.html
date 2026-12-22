@@ -713,7 +713,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   }
   function reqMissing(f, ttByName){
     const items=f.items||{}; const rep=items.__rep||null;
-    const isOpt=fn=>/include all emails|emails, texts, and correspondence/i.test(fn);
+    const isOpt=fn=>/include all emails|emails, texts, and correspondence|\(if applicable/i.test(fn);
     const keyFor=(sec,fn)=>sec?(sec+' :: '+fn):fn;
     const flat=rf=>Array.isArray(rf)?rf:(rf?[].concat(...Object.values(rf)):[]);
     let secs=[];
@@ -799,7 +799,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const items = f.items || {};
     const __rep = items.__rep || null;              // 'seller' | 'buyer' | 'both' for combined folders
     const __keyFor = (sec, fn) => sec ? (sec+' :: '+fn) : fn;
-    const __isOpt = fn => /include all emails|emails, texts, and correspondence/i.test(fn);
+    const __isOpt = fn => /include all emails|emails, texts, and correspondence|\(if applicable/i.test(fn);
     const __flat = rf => Array.isArray(rf) ? rf : (rf ? [].concat(...Object.values(rf)) : []);
     let __sections;
     if(__rep){
@@ -846,7 +846,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       const base = sec.name ? `${esc(sec.name)} Checklist` : 'Checklist';
       const hdr = gray ? `${base} <span style="font-weight:400;color:var(--muted);font-size:12px">— not your side</span>` : `${base} — ${sdone}/${reqForms.length}`;
       phasesHtml += `<div class="cl-phase"${gray?' style="opacity:.45"':''}><h4>${hdr}</h4>` +
-        sec.forms.map(fn => { const k=__keyFor(sec.name,fn); const opt=__isOpt(fn); return `<label class="cl-item ${items[k]?'done':''}"><input type="checkbox" class="cl-check" data-key="${esc(k)}" ${items[k]?'checked':''}${gray?' disabled':''}><span>${esc(fn)}${opt?' <em style="color:var(--muted);font-style:normal;font-size:11px">(optional)</em>':''}</span><button type="button" onclick="showFormHint(this)" data-hint-form="${esc(fn)}" title="What is this form?" style="margin-left:8px;background:none;border:1px solid #ccc;border-radius:50%;width:18px;height:18px;line-height:1;font-size:11px;color:#C08A24;cursor:pointer;flex:none">?</button></label>`; }).join('') +
+        sec.forms.map(fn => { const k=__keyFor(sec.name,fn); const opt=__isOpt(fn); const emailOpt=/include all emails|emails, texts, and correspondence/i.test(fn); return `<label class="cl-item ${items[k]?'done':''}"><input type="checkbox" class="cl-check" data-key="${esc(k)}" ${items[k]?'checked':''}${gray?' disabled':''}><span>${esc(fn)}${emailOpt?' <em style="color:var(--muted);font-style:normal;font-size:11px">(optional)</em>':''}</span><button type="button" onclick="showFormHint(this)" data-hint-form="${esc(fn)}" title="What is this form?" style="margin-left:8px;background:none;border:1px solid #ccc;border-radius:50%;width:18px;height:18px;line-height:1;font-size:11px;color:#C08A24;cursor:pointer;flex:none">?</button></label>`; }).join('') +
         `</div>`;
     });
     if(!forms.length) phasesHtml = `<div class="empty">No form list found for "${esc(f.type)}". You can still track its status above.</div>`;
