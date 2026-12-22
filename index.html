@@ -838,16 +838,38 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const pct = forms.length ? Math.round(done/forms.length*100) : 0;
     const canReview = profile.tier !== 'agent';
     let phasesHtml = '';
+    const __ph = items.__ph || {};
+    const __activeSecs = __sections.filter(s=>s.forms.length && !__grayed(s));
     __sections.forEach(sec => {
       if(!sec.forms.length) return;
       const gray = __grayed(sec);
       const reqForms = sec.forms.filter(fn=>!__isOpt(fn));
       const sdone = reqForms.filter(fn=>items[__keyFor(sec.name,fn)]).length;
-      const base = sec.name ? `${esc(sec.name)} Checklist` : 'Checklist';
-      const hdr = gray ? `${base} <span style="font-weight:400;color:var(--muted);font-size:12px">— not your side</span>` : `${base} — ${sdone}/${reqForms.length}`;
-      phasesHtml += `<div class="cl-phase"${gray?' style="opacity:.45"':''}><h4>${hdr}</h4>` +
-        sec.forms.map(fn => { const k=__keyFor(sec.name,fn); const opt=__isOpt(fn); const emailOpt=/include all emails|emails, texts, and correspondence/i.test(fn); return `<label class="cl-item ${items[k]?'done':''}"><input type="checkbox" class="cl-check" data-key="${esc(k)}" ${items[k]?'checked':''}${gray?' disabled':''}><span>${esc(fn)}${emailOpt?' <em style="color:var(--muted);font-style:normal;font-size:11px">(optional)</em>':''}</span><button type="button" onclick="showFormHint(this)" data-hint-form="${esc(fn)}" title="What is this form?" style="margin-left:8px;background:none;border:1px solid #ccc;border-radius:50%;width:18px;height:18px;line-height:1;font-size:11px;color:#C08A24;cursor:pointer;flex:none">?</button></label>`; }).join('') +
-        `</div>`;
+      const ready = reqForms.length>0 && sdone===reqForms.length;
+      const p = __ph[sec.name] || {};
+      const ai = __activeSecs.indexOf(sec);
+      const prior = (!gray && ai>0) ? __activeSecs[ai-1] : null;
+      const locked = !!(prior && !((__ph[prior.name]||{}).app));
+      const base = sec.name ? esc(sec.name) : 'Checklist';
+      let tag;
+      if(gray) tag = `<span style="font-weight:400;color:var(--muted);font-size:12px">— not your side</span>`;
+      else if(p.app) tag = `<span style="color:var(--green);font-weight:700;font-size:12px">✅ Approved · ${esc(p.app.by)}</span>`;
+      else if(p.sub) tag = `<span style="color:#8a5a12;font-weight:700;font-size:12px">Submitted · ${esc(p.sub.by)}</span>`;
+      else if(locked) tag = `<span style="color:var(--muted);font-weight:400;font-size:12px">🔒 opens after the previous phase is approved</span>`;
+      else tag = `<span style="color:var(--muted);font-weight:400;font-size:13px">${sdone}/${reqForms.length}</span>`;
+      const disab = gray || locked || !!p.app;
+      let ctrl='';
+      if(!gray){
+        if(p.rej && !p.sub && !p.app) ctrl += `<div class="note" style="background:#FFF4E0;border-color:#C08A24;margin:8px 0 4px;font-size:12.5px"><b>⚠️ Returned by ${esc(p.rej.by)}:</b> ${esc(p.rej.note||'')} — fix and re-submit.</div>`;
+        if(!p.app){
+          if(!p.sub) ctrl += `<div style="margin-top:8px"><button class="btn-add sec" type="button" data-sub-ph="${esc(sec.name)}" ${(!ready||locked)?'disabled style="opacity:.45;cursor:not-allowed"':''}>Submit this phase for review</button>${(!ready&&!locked)?' <span style="color:var(--muted);font-size:12px">turn in all required items first</span>':''}</div>`;
+          else if(canReview) ctrl += `<div style="margin-top:8px;display:flex;gap:8px"><button class="btn-add" type="button" data-app-ph="${esc(sec.name)}" style="background:var(--green);border-color:var(--green)">✅ Approve phase</button><button class="btn-add sec" type="button" data-rej-ph="${esc(sec.name)}" style="border-color:#b00;color:#b00">Reject</button></div>`;
+          else if(p.sub) ctrl += `<div style="margin-top:6px;color:var(--muted);font-size:12.5px">Waiting on compliance to approve this phase.</div>`;
+        }
+      }
+      phasesHtml += `<div class="cl-phase"${gray?' style="opacity:.45"':(locked?' style="opacity:.6"':'')}><h4>${base} — ${tag}</h4>` +
+        sec.forms.map(fn => { const k=__keyFor(sec.name,fn); const emailOpt=/include all emails|emails, texts, and correspondence/i.test(fn); return `<label class="cl-item ${items[k]?'done':''}"><input type="checkbox" class="cl-check" data-key="${esc(k)}" ${items[k]?'checked':''}${disab?' disabled':''}><span>${esc(fn)}${emailOpt?' <em style="color:var(--muted);font-style:normal;font-size:11px">(optional)</em>':''}</span><button type="button" onclick="showFormHint(this)" data-hint-form="${esc(fn)}" title="What is this form?" style="margin-left:8px;background:none;border:1px solid #ccc;border-radius:50%;width:18px;height:18px;line-height:1;font-size:11px;color:#C08A24;cursor:pointer;flex:none">?</button></label>`; }).join('') +
+        ctrl + `</div>`;
     });
     if(!forms.length) phasesHtml = `<div class="empty">No form list found for "${esc(f.type)}". You can still track its status above.</div>`;
     // Other / additional documents — free-form items not on the standard checklist
@@ -861,19 +883,24 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     }
     const statusOpts = STATUSES.map(s=>`<option ${s===(f.status||'Submitted')?'selected':''}>${s}</option>`).join('');
     const d0 = items.__details || {}; const c0 = items.__commission || {};
+    const __dealKind = /commercial lease/i.test(f.type) ? 'commlease' : (/lease/i.test(f.type) ? 'reslease' : 'sale');
+    const __priceLabel = __dealKind==='commlease' ? 'Total Lease Amount ($)' : (__dealKind==='reslease' ? 'Monthly Rent ($)' : 'Total Sales Price ($)');
+    const __sideDefault = d0.side || ({seller:'Listing',buyer:'Buyer',both:'Both — Intermediary'}[__rep]) || '';
+    const __sideOpts = ['','Listing','Buyer','Both — Intermediary','Referral'].map(s=>`<option ${s===__sideDefault?'selected':''} value="${esc(s)}">${s||'— choose —'}</option>`).join('');
     const detailsPanel = `
       <div class="panel"><h3>Transaction details</h3>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-          <div><label>Client name</label><input id="td_client" value="${esc(d0.client||'')}"></div>
-          <div><label>Property address</label><input id="td_address" value="${esc(d0.address||'')}"></div>
-          <div><label>Start date</label><input id="td_start" type="date" value="${esc(d0.start||'')}"></div>
+          <div><label>Side</label><select id="td_side">${__sideOpts}</select></div>
+          <div><label>Client name(s)</label><input id="td_client" value="${esc(d0.client||'')}" placeholder="every client / tenant"></div>
+          <div style="grid-column:1/3"><label>Property address (with city &amp; zip)</label><input id="td_address" value="${esc(d0.address||'')}"></div>
+          <div><label>Start date / closing or lease start</label><input id="td_start" type="date" value="${esc(d0.start||'')}"></div>
           <div><label>End date</label><input id="td_end" type="date" value="${esc(d0.end||'')}"></div>
         </div>
       </div>
       <div class="panel"><h3>Commission breakdown</h3>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
           <div><label>Close date</label><input id="cm_close" type="date" value="${esc(c0.close||'')}"></div>
-          <div><label>Total sales / lease price ($)</label><input id="cm_sales" type="number" step="0.01" value="${c0.sales??''}"></div>
+          <div><label>${__priceLabel}</label><input id="cm_sales" type="number" step="0.01" value="${c0.sales??''}"></div>
           <div><label>Full commission rate (%)</label><input id="cm_rate" type="number" step="0.001" value="${c0.rate??''}"></div>
           <div><label>Referral fee rate (%)</label><input id="cm_refRate" type="number" step="0.001" value="${c0.refRate??''}"></div>
           <div><label>Referral paid by</label><select id="cm_refBy">
@@ -943,6 +970,9 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
         : (f.review_notes ? `<div class="note"><b>Back-office note:</b> ${esc(f.review_notes)}</div>` : '')}`;
     // wire checkboxes
     body.querySelectorAll('.cl-check').forEach(cb => cb.addEventListener('change', onCheck));
+    body.querySelectorAll('[data-sub-ph]').forEach(b=>b.addEventListener('click',()=>submitPhase(id,b.getAttribute('data-sub-ph'))));
+    body.querySelectorAll('[data-app-ph]').forEach(b=>b.addEventListener('click',()=>approvePhase(id,b.getAttribute('data-app-ph'))));
+    body.querySelectorAll('[data-rej-ph]').forEach(b=>b.addEventListener('click',()=>rejectPhase(id,b.getAttribute('data-rej-ph'))));
     { const exAdd=$('cfExtraAdd'); if(exAdd) exAdd.onclick=()=>addExtraDoc(id); }
     body.querySelectorAll('.cl-extra-del').forEach(b => b.addEventListener('click', ()=>removeExtraDoc(id, b.getAttribute('data-extra'))));
     if(canReview){ $('cfSaveReview').onclick = () => saveReview(id); }
@@ -1201,6 +1231,31 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     window.__cf.items[fn] = e.target.checked;
     e.target.closest('.cl-item').classList.toggle('done', e.target.checked);
     await sb.from('compliance_files').update({ items: window.__cf.items }).eq('id', window.__cf.id);
+  }
+  const _who = () => (profile && (profile.full_name||profile.email)) || 'back office';
+  const _today = () => new Date().toISOString().slice(0,10);
+  async function submitPhase(id, name){
+    const it=window.__cf.items; it.__ph=it.__ph||{}; it.__ph[name]=it.__ph[name]||{};
+    it.__ph[name].sub={by:_who(),at:_today()}; delete it.__ph[name].rej;
+    const { error } = await sb.from('compliance_files').update({ items: it }).eq('id', id);
+    if(error){ alert(error.message); return; } openComplianceFile(id);
+  }
+  async function approvePhase(id, name){
+    const it=window.__cf.items; it.__ph=it.__ph||{}; it.__ph[name]=it.__ph[name]||{};
+    it.__ph[name].app={by:_who(),at:_today()};
+    // if this was the last active phase and a closing phase, note commission can be released
+    const last = /closing|phase 3/i.test(name);
+    const patch = { items: it }; if(last) patch.status='Approved';
+    const { error } = await sb.from('compliance_files').update(patch).eq('id', id);
+    if(error){ alert(error.message); return; } openComplianceFile(id);
+  }
+  async function rejectPhase(id, name){
+    const note=prompt('What needs to be fixed before this phase is approved? (sent back to the agent)');
+    if(note===null) return;
+    const it=window.__cf.items; it.__ph=it.__ph||{}; it.__ph[name]=it.__ph[name]||{};
+    it.__ph[name].rej={by:_who(),at:_today(),note}; delete it.__ph[name].sub; delete it.__ph[name].app;
+    const { error } = await sb.from('compliance_files').update({ items: it, status:'Needs Attention' }).eq('id', id);
+    if(error){ alert(error.message); return; } openComplianceFile(id);
   }
   async function saveReview(id){
     const status = $('cfStatus').value, notes = $('cfNotes').value;
