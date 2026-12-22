@@ -822,7 +822,10 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     }
     // gray out the side they don't represent (intermediary = both sides active)
     const __grayed = sec => !!(__rep && ((__rep==='buyer'&&sec.side==='seller')||(__rep==='seller'&&sec.side==='buyer')));
-    const forms = []; __sections.forEach(s=>{ if(__grayed(s)) return; s.forms.forEach(fn=>{ if(!__isOpt(fn)) forms.push(__keyFor(s.name,fn)); }); });
+    const __isCond = fn => /\(if applicable/i.test(fn);
+    const __isEmail = fn => /include all emails|emails, texts, and correspondence/i.test(fn);
+    const __applies = (k,fn) => !__isCond(fn) || !!(items.__applies && items.__applies[k]);
+    const forms = []; __sections.forEach(s=>{ if(__grayed(s)) return; s.forms.forEach(fn=>{ const k=__keyFor(s.name,fn); if(!__isEmail(fn) && __applies(k,fn)) forms.push(k); }); });
     const __extra = Array.isArray(items.__extra) ? items.__extra.slice() : [];
     __extra.forEach(nm=>forms.push(__keyFor('Other', nm)));
     const fin = items.__final || null; const ovr = items.__override || null;
@@ -843,7 +846,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     __sections.forEach(sec => {
       if(!sec.forms.length) return;
       const gray = __grayed(sec);
-      const reqForms = sec.forms.filter(fn=>!__isOpt(fn));
+      const reqForms = sec.forms.filter(fn=>!__isEmail(fn) && __applies(__keyFor(sec.name,fn),fn));
       const sdone = reqForms.filter(fn=>items[__keyFor(sec.name,fn)]).length;
       const ready = reqForms.length>0 && sdone===reqForms.length;
       const p = __ph[sec.name] || {};
@@ -867,8 +870,17 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
           else if(p.sub) ctrl += `<div style="margin-top:6px;color:var(--muted);font-size:12.5px">Waiting on compliance to approve this phase.</div>`;
         }
       }
+      const appr = items.__docApprovals || {};
       phasesHtml += `<div class="cl-phase"${gray?' style="opacity:.45"':(locked?' style="opacity:.6"':'')}><h4>${base} — ${tag}</h4>` +
-        sec.forms.map(fn => { const k=__keyFor(sec.name,fn); const emailOpt=/include all emails|emails, texts, and correspondence/i.test(fn); return `<label class="cl-item ${items[k]?'done':''}"><input type="checkbox" class="cl-check" data-key="${esc(k)}" ${items[k]?'checked':''}${disab?' disabled':''}><span>${esc(fn)}${emailOpt?' <em style="color:var(--muted);font-style:normal;font-size:11px">(optional)</em>':''}</span><button type="button" onclick="showFormHint(this)" data-hint-form="${esc(fn)}" title="What is this form?" style="margin-left:8px;background:none;border:1px solid #ccc;border-radius:50%;width:18px;height:18px;line-height:1;font-size:11px;color:#C08A24;cursor:pointer;flex:none">?</button></label>`; }).join('') +
+        sec.forms.map(fn => {
+          const k=__keyFor(sec.name,fn); const cond=__isCond(fn), emailOpt=__isEmail(fn); const applies=__applies(k,fn);
+          const hint=`<button type="button" onclick="showFormHint(this)" data-hint-form="${esc(fn)}" title="What is this form?" style="margin-left:6px;background:none;border:1px solid #ccc;border-radius:50%;width:18px;height:18px;line-height:1;font-size:11px;color:#C08A24;cursor:pointer;flex:none">?</button>`;
+          if(cond && !applies) return `<div class="cl-item" style="opacity:.6"><input type="checkbox" class="cl-applies" data-ak="${esc(k)}" ${disab?'disabled':''}><span style="color:var(--muted)">${esc(fn)} <em style="font-style:normal;font-size:11px">— tick if this applies to the file</em></span>${hint}</div>`;
+          const slot=(items.__slot&&items.__slot[k])||[];
+          const sdoc=slot.map((d,di)=>{ const a=appr[d.id]; const st=a?`<span style="color:var(--green);font-weight:600;font-size:11px">✓ approved · ${esc(a.by)}</span>${disab?'':` <span class="slot-un" data-su-id="${esc(d.id)}" style="cursor:pointer;color:#888;font-size:11px">(undo)</span>`}`:(canReview?`<button type="button" class="slot-app" data-sa-id="${esc(d.id)}" style="font-size:11px;border:1px solid var(--green);color:var(--green);background:#fff;border-radius:6px;padding:1px 7px;cursor:pointer">Approve</button>`:`<span style="font-size:11px;color:#b00">pending approval</span>`); return `<span class="cf-att" style="display:inline-flex;align-items:center;gap:5px">📎 <a href="#" onclick="viewDoc('${esc(d.path)}');return false;">${esc(d.name)}</a> ${st}${disab?'':` <span class="slot-rm" data-sr-k="${esc(k)}" data-sr-i="${di}" title="Remove" style="cursor:pointer;color:#b00">×</span>`}</span>`; }).join('');
+          const up=disab?'':`<button type="button" class="cl-up" data-slot="${esc(k)}" style="font-size:11px;border:1px solid var(--line);background:#fff;border-radius:6px;padding:2px 8px;cursor:pointer">📎 Upload</button>`;
+          return `<div class="cl-item ${items[k]?'done':''}" style="flex-wrap:wrap"><input type="checkbox" class="cl-check" data-key="${esc(k)}" ${items[k]?'checked':''}${disab?' disabled':''}><span style="flex:1 1 auto">${esc(fn)}${emailOpt?' <em style="color:var(--muted);font-style:normal;font-size:11px">(optional)</em>':''}${cond?' <em style="color:var(--muted);font-style:normal;font-size:11px">(if applicable)</em>':''}</span>${hint}<div style="flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:5px 0 0 28px">${sdoc}${up}</div></div>`;
+        }).join('') +
         ctrl + `</div>`;
     });
     if(!forms.length) phasesHtml = `<div class="empty">No form list found for "${esc(f.type)}". You can still track its status above.</div>`;
@@ -935,6 +947,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       </div>`;
     body.innerHTML = `
       <button class="backbtn" onclick="renderView('compliance')">← Back to Compliance</button>
+      <input type="file" id="slotFile" style="display:none" accept=".pdf,.png,.jpg,.jpeg,.webp,.heic,.heif,.doc,.docx,.xls,.xlsx,.txt">
       ${fin?`<div class="note" style="background:#E7F4EC;border-color:var(--green)"><b>✅ Final approved</b> by ${esc(fin.by)} on ${esc(fin.at)} — Commission Disbursement Authorization generated.${canFinalApprove()?` <button class="btn-add sec" id="cfCdaBtn" style="margin-left:8px">📄 View / regenerate CDA</button>`:''}</div>`:''}
       <div class="panel">
         <div class="kv">
@@ -982,6 +995,12 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     body.querySelectorAll('[data-sub-ph]').forEach(b=>b.addEventListener('click',()=>submitPhase(id,b.getAttribute('data-sub-ph'))));
     body.querySelectorAll('[data-app-ph]').forEach(b=>b.addEventListener('click',()=>approvePhase(id,b.getAttribute('data-app-ph'))));
     body.querySelectorAll('[data-rej-ph]').forEach(b=>b.addEventListener('click',()=>rejectPhase(id,b.getAttribute('data-rej-ph'))));
+    body.querySelectorAll('.cl-applies').forEach(cb=>cb.addEventListener('change',e=>toggleApplies(id,e.target.getAttribute('data-ak'),e.target.checked)));
+    body.querySelectorAll('.cl-up').forEach(b=>b.addEventListener('click',()=>{ window.__slotKey=b.getAttribute('data-slot'); const sf=$('slotFile'); if(sf){ sf.value=''; sf.click(); } }));
+    body.querySelectorAll('.slot-app').forEach(b=>b.addEventListener('click',()=>approveSlotDoc(id,b.getAttribute('data-sa-id'))));
+    body.querySelectorAll('.slot-un').forEach(b=>b.addEventListener('click',()=>unapproveSlotDoc(id,b.getAttribute('data-su-id'))));
+    body.querySelectorAll('.slot-rm').forEach(b=>b.addEventListener('click',()=>removeSlotDoc(id,b.getAttribute('data-sr-k'),+b.getAttribute('data-sr-i'))));
+    { const sf=$('slotFile'); if(sf) sf.onchange=()=>{ if(sf.files[0]) uploadDoc(id, sf.files[0], window.__slotKey); sf.value=''; }; }
     { const exAdd=$('cfExtraAdd'); if(exAdd) exAdd.onclick=()=>addExtraDoc(id); }
     body.querySelectorAll('.cl-extra-del').forEach(b => b.addEventListener('click', ()=>removeExtraDoc(id, b.getAttribute('data-extra'))));
     if(canReview){ $('cfSaveReview').onclick = () => saveReview(id); }
@@ -1083,17 +1102,22 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     o.addEventListener('click',e=>{ if(e.target===o)o.remove(); });
     document.body.appendChild(o);
   }
-  async function uploadDoc(cfId, file){
+  async function uploadDoc(cfId, file, slotKey){
     const msg = $('docUpMsg');
-    if(!companyId){ msg.innerHTML = `<div class="msg err">No brokerage linked to your account — ask an admin.</div>`; return; }
-    msg.innerHTML = `<div class="loado">Uploading ${esc(file.name)}…</div>`;
+    if(!companyId){ if(msg) msg.innerHTML = `<div class="msg err">No brokerage linked to your account — ask an admin.</div>`; else alert('No brokerage linked — ask an admin.'); return; }
+    if(msg) msg.innerHTML = `<div class="loado">Uploading ${esc(file.name)}…</div>`;
     const safe = file.name.replace(/[^a-zA-Z0-9._-]/g,'_');
     const path = `${companyId}/${cfId}/${Date.now()}-${safe}`;
     const { error: upErr } = await sb.storage.from('documents').upload(path, file, { contentType: file.type || 'application/octet-stream', upsert:false });
-    if(upErr){ msg.innerHTML = `<div class="msg err">${upErr.message}</div>`; return; }
-    const { error: insErr } = await sb.from('documents').insert({ company_id: companyId, compliance_file_id: cfId, name: file.name, path, size: file.size, mime: file.type });
-    if(insErr){ msg.innerHTML = `<div class="msg err">${insErr.message}</div>`; return; }
-    msg.innerHTML = `<div class="msg ok">Uploaded ${esc(file.name)}.</div>`;
+    if(upErr){ if(msg) msg.innerHTML = `<div class="msg err">${upErr.message}</div>`; else alert(upErr.message); return; }
+    const { data: ins, error: insErr } = await sb.from('documents').insert({ company_id: companyId, compliance_file_id: cfId, name: file.name, path, size: file.size, mime: file.type }).select('id').single();
+    if(insErr){ if(msg) msg.innerHTML = `<div class="msg err">${insErr.message}</div>`; else alert(insErr.message); return; }
+    if(slotKey && window.__cf){
+      const it=window.__cf.items; it.__slot=it.__slot||{}; (it.__slot[slotKey]=it.__slot[slotKey]||[]).push({ id: ins?ins.id:null, name: file.name, path }); it[slotKey]=true;
+      await sb.from('compliance_files').update({ items: it }).eq('id', cfId);
+      openComplianceFile(cfId); return;
+    }
+    if(msg) msg.innerHTML = `<div class="msg ok">Uploaded ${esc(file.name)}.</div>`;
     loadDocs(cfId);
   }
   async function viewDoc(path){
@@ -1264,6 +1288,31 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const it=window.__cf.items; it.__ph=it.__ph||{}; it.__ph[name]=it.__ph[name]||{};
     it.__ph[name].rej={by:_who(),at:_today(),note}; delete it.__ph[name].sub; delete it.__ph[name].app;
     const { error } = await sb.from('compliance_files').update({ items: it, status:'Needs Attention' }).eq('id', id);
+    if(error){ alert(error.message); return; } openComplianceFile(id);
+  }
+  async function toggleApplies(id, key, val){
+    const it=window.__cf.items; it.__applies=it.__applies||{};
+    if(val) it.__applies[key]=true; else delete it.__applies[key];
+    const { error }=await sb.from('compliance_files').update({ items: it }).eq('id', id);
+    if(error){ alert(error.message); return; } openComplianceFile(id);
+  }
+  async function approveSlotDoc(id, docId){
+    const it=window.__cf.items; it.__docApprovals=it.__docApprovals||{}; it.__docApprovals[docId]={by:_who(),at:_today()};
+    const { error }=await sb.from('compliance_files').update({ items: it }).eq('id', id);
+    if(error){ alert(error.message); return; } openComplianceFile(id);
+  }
+  async function unapproveSlotDoc(id, docId){
+    const it=window.__cf.items; if(it.__docApprovals) delete it.__docApprovals[docId];
+    const { error }=await sb.from('compliance_files').update({ items: it }).eq('id', id);
+    if(error){ alert(error.message); return; } openComplianceFile(id);
+  }
+  async function removeSlotDoc(id, key, idx){
+    const it=window.__cf.items; const arr=(it.__slot&&it.__slot[key])||[]; const d=arr[idx]; if(!d) return;
+    if(!confirm('Remove "'+d.name+'" from this slot? This deletes the uploaded file.')) return;
+    try{ if(d.path) await sb.storage.from('documents').remove([d.path]); if(d.id) await sb.from('documents').delete().eq('id',d.id); }catch(e){}
+    if(it.__docApprovals) delete it.__docApprovals[d.id];
+    arr.splice(idx,1); if(!arr.length){ delete it.__slot[key]; it[key]=false; }
+    const { error }=await sb.from('compliance_files').update({ items: it }).eq('id', id);
     if(error){ alert(error.message); return; } openComplianceFile(id);
   }
   async function saveReview(id){
