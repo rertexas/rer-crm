@@ -1748,6 +1748,8 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const { data: af, error } = await sb.from('agent_file').select('*').eq('profile_id',profileId).maybeSingle();
     if(error){ el.innerHTML=`<div class="note"><b>One-time setup needed:</b> run <b>agent-file-setup.sql</b> in Supabase, then reload this page. (${esc(error.message)})</div>`; return; }
     const { data: who } = await sb.from('profiles').select('full_name,email').eq('id',profileId).maybeSingle();
+    let agRow=null; try{ const r=await sb.from('agents').select('id,team').eq('profile_id',profileId).maybeSingle(); agRow=r.data; }catch(e){}
+    window.__afAgentId = agRow?agRow.id:null;
     const f=af||{}; const ro=canEdit?'':'disabled';
     const field=(id,label,val,type='text')=>`<div><label>${label}</label><input id="af_${id}" type="${type}" value="${esc(val==null?'':val)}" ${ro}></div>`;
     el.innerHTML=`
@@ -1758,6 +1760,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
           ${field('phone','Phone',f.phone)}
           ${field('cell','Cell',f.cell)}
           ${field('office_phone','Office phone',f.office_phone)}
+          <div><label>Team</label><input id="af_team" value="${esc((agRow&&agRow.team)||'')}" placeholder="e.g. Chupik Land Group" ${ro}></div>
         </div>
       </div>
       <div class="panel"><h3>License &amp; compliance</h3>
@@ -1792,6 +1795,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const row={ profile_id:profileId, company_id:companyId, license_number:v('license_number'), license_expires:v('license_expires'), eo_carrier:v('eo_carrier'), eo_expires:v('eo_expires'), ce_due:v('ce_due'), commission_split:v('commission_split'), phone:v('phone'), cell:v('cell'), office_phone:v('office_phone'), notes:v('notes'), updated_at:new Date().toISOString() };
     $('afMsg').innerHTML='<div class="loado">Saving…</div>';
     const { error } = await sb.from('agent_file').upsert(row,{onConflict:'profile_id'});
+    const teamEl=$('af_team'); if(teamEl && window.__afAgentId){ const tv=teamEl.value.trim(); await sb.from('agents').update({team:tv===''?null:tv}).eq('id',window.__afAgentId); }
     $('afMsg').innerHTML = error?`<div class="msg err">${error.message}</div>`:`<div class="msg ok">Saved.</div>`;
   }
   async function loadAgentDocs(profileId){
