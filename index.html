@@ -776,7 +776,14 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     // base categories = the part before ' — ' (strips the Listing/Closing suffix)
     const bases = [...new Set((types||[]).map(t=>String(t.name).split(' — ')[0]))];
     const opts = bases.map(b=>`<option value="${esc(b)}">${esc(b)}</option>`).join('');
+    let agentPick='';
+    if(profile.tier!=='agent'){
+      const { data: ags } = await sb.from('agents').select('id,name').eq('company_id',companyId).order('name');
+      const aopts=(ags||[]).map(a=>`<option value="${a.id}">${esc(a.name||'—')}</option>`).join('');
+      agentPick=`<label>Agent / realtor *</label><select id="f_txn_agent"><option value="">— choose agent —</option>${aopts}</select><div style="color:var(--muted);font-size:12px;margin:2px 0 10px">Pick whose transaction this is — the checklist and files live under this agent.</div>`;
+    }
     $('modalBody').innerHTML = `
+      ${agentPick}
       <label>Transaction category *</label>
       <select id="f_type"><option value="">— choose —</option>${opts}</select>
       <label style="margin-top:12px">Who do you represent? *</label>
@@ -795,9 +802,11 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     if(!type){ $('modalMsg').innerHTML = `<div class="msg err">Pick a transaction category.</div>`; return; }
     if(!repSeller && !repBuyer){ $('modalMsg').innerHTML = `<div class="msg err">Pick who you represent — Seller, Buyer, or both.</div>`; return; }
     if(!deal){ $('modalMsg').innerHTML = `<div class="msg err">Enter a deal name.</div>`; return; }
+    let useAgent = agentId;
+    if(profile.tier!=='agent' && $('f_txn_agent')){ useAgent = $('f_txn_agent').value; if(!useAgent){ $('modalMsg').innerHTML = `<div class="msg err">Pick which agent this transaction is for.</div>`; return; } }
     const rep = (repSeller&&repBuyer)?'both':(repSeller?'seller':'buyer');
     $('modalMsg').innerHTML = '<div class="loado">Creating…</div>';
-    const { data, error } = await sb.from('compliance_files').insert({ company_id:companyId, agent_id:agentId, type, deal, status:'Submitted', items:{__rep:rep} }).select('id').single();
+    const { data, error } = await sb.from('compliance_files').insert({ company_id:companyId, agent_id:useAgent, type, deal, status:'Submitted', items:{__rep:rep} }).select('id').single();
     if(error){ $('modalMsg').innerHTML = `<div class="msg err">${error.message}</div>`; return; }
     closeModal();
     openComplianceFile(data.id);
