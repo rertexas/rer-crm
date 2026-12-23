@@ -350,8 +350,14 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     companyId = comp ? comp.id : null;
     const { data: myAgent } = await sb.from('agents').select('id').eq('profile_id', user.id).maybeSingle();
     agentId = myAgent ? myAgent.id : null;
-    window.__agentsList = [];
-    if (profile.tier !== 'agent') { const { data: al } = await sb.from('agents').select('id,name').order('name'); window.__agentsList = al || []; }
+    window.__agentsList = []; window.__agentContacts = [];
+    if (profile.tier !== 'agent') {
+      const { data: al } = await sb.from('agents').select('id,name,profile_id').order('name');
+      window.__agentsList = (al||[]).map(a=>({id:a.id,name:a.name}));
+      const pids=(al||[]).map(a=>a.profile_id).filter(Boolean); let em={},ph={};
+      if(pids.length){ const {data:pf}=await sb.from('profiles').select('id,email').in('id',pids); (pf||[]).forEach(p=>em[p.id]=p.email||''); try{ const {data:afs}=await sb.from('agent_file').select('profile_id,phone,cell').in('profile_id',pids); (afs||[]).forEach(a=>ph[a.profile_id]=a.phone||a.cell||''); }catch(e){} }
+      window.__agentContacts = (al||[]).map(a=>({id:a.id,name:a.name,email:em[a.profile_id]||'',phone:ph[a.profile_id]||''}));
+    }
     $('login').classList.add('hidden'); $('app').classList.remove('hidden');
     $('whoami').textContent = (profile.full_name || profile.email || '');
     $('tierPill').textContent = TIERS[profile.tier] || 'Agent';
@@ -404,7 +410,10 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const assignBlock = (table==='leads' && (window.__agentsList||[]).length)
       ? `<label>Assign to realtor</label><select id="f_assign_agent"><option value="">— Unassigned —</option>${window.__agentsList.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select>`
       : '';
-    $('modalBody').innerHTML = importBlock + assignBlock + fields.map(f => {
+    const agentPickBlock = (table==='properties' && (window.__agentContacts||[]).length)
+      ? `<label>Listing agent (pick to auto-fill name, phone &amp; email)</label><select id="f_agentpick" onchange="fillAgentContact()"><option value="">— pick an agent —</option>${window.__agentContacts.map((a,i)=>`<option value="${i}">${esc(a.name)}</option>`).join('')}</select>`
+      : '';
+    $('modalBody').innerHTML = importBlock + assignBlock + agentPickBlock + fields.map(f => {
       const id = 'f_' + f.n;
       if (f.opts) return `<label>${f.l}${f.req?' *':''}</label><select id="${id}"><option value="">—</option>${f.opts.map(o=>`<option>${o}</option>`).join('')}</select>`;
       if (f.list) return `<label>${f.l}${f.req?' *':''}</label><input id="${id}" list="dl_${f.n}" type="text" autocomplete="off" placeholder="Pick or type…"><datalist id="dl_${f.n}">${f.list.map(o=>`<option value="${esc(o)}"></option>`).join('')}</datalist>`;
@@ -425,6 +434,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     $('saveBtn').onclick = () => saveRecord(table, existing);
     $('modal').classList.remove('hidden');
   }
+  function fillAgentContact(){ const sel=$('f_agentpick'); if(!sel||sel.value==='') return; const a=(window.__agentContacts||[])[+sel.value]; if(!a) return; const setv=(id,v)=>{ const e=$('f_'+id); if(e) e.value=v||''; }; setv('realtor',a.name); setv('realtor_phone',a.phone); setv('realtor_email',a.email); }
 
   // ---- MLS PDF import (auto-fill the listing form) ----
   function loadPdfJs(){
@@ -1849,9 +1859,16 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const addr=[p.address,p.unit,p.city,p.state,p.zip].filter(Boolean).join(', ');
     const schools=[p.elementary_school,p.junior_high,p.high_school].filter(Boolean).join(' / ');
     const kv=[['Realtor',p.realtor],['Agent phone',p.realtor_phone],['Agent email',p.realtor_email],['Category',p.type],['Status',p.status],['Date listed',p.date_listed],['List price',p.price?('$'+Number(p.price).toLocaleString()):''],['Sold price',p.sold_price?('$'+Number(p.sold_price).toLocaleString()):''],['Acres',p.acreage],['MLS #',p.mls_number],['CAD #',p.cad_number],['County',p.county],['Subdivision',p.subdivision],['Address',addr],['Beds',p.bedrooms],['Baths',p.bathrooms],['Sq ft',p.living_area_sqft],['Year built',p.year_built],['Zoning',p.zoning],['Restrictions',p.restrictions],['Schools',schools]].map(([l,v])=>row(l,v)).join('');
+    window.__curListing=p;
+    const canEditLs = (profile.tier!=='agent') || (agentId && p.agent_id===agentId);
     body.innerHTML=`
       <button class="backbtn" onclick="renderView('listings')">← Back to Listings</button>
       <div class="panel"><h3>${esc(p.name||'Listing')}</h3><div class="kv">${kv}</div>
+        ${canEditLs?`<div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <button class="btn-add" type="button" onclick="openAddForm('properties', window.__curListing)">✏️ Edit listing</button>
+          <label style="margin:0;font-weight:600">Status</label>
+          <select id="lsStatus" onchange="changeListingStatus('${id}')" style="width:auto;min-width:150px">${['Active','Pending','Under Contract','Closing','Sold','Withdrawn','Expired'].map(s=>`<option ${p.status===s?'selected':''}>${esc(s)}</option>`).join('')}</select>
+        </div>`:''}
         ${p.description?`<p style="margin-top:10px">${esc(p.description)}</p>`:''}
         ${p.legal_description?`<p style="margin-top:8px;color:var(--muted)"><b>Legal description:</b> ${esc(p.legal_description)}</p>`:''}
         ${Array.isArray(p.photos)&&p.photos.length?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${p.photos.slice(0,30).map(u=>`<img src="${esc(u)}" style="height:120px;border-radius:8px;border:1.5px solid #161616;object-fit:cover" loading="lazy">`).join('')}`:''}
@@ -1878,6 +1895,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     if(ppick){ ppick.onclick=()=>pfin.click(); pfin.onchange=async()=>{ for(const f of Array.from(pfin.files)){ await uploadListingPhoto(id,f); } pfin.value=''; loadListingPhotos(id); }; }
     loadListingPhotos(id);
   }
+  async function changeListingStatus(id){ const sel=$('lsStatus'); if(!sel) return; const v=sel.value; const {error}=await sb.from('properties').update({status:v}).eq('id',id); if(error){ alert(error.message); return; } openListing(id); }
   async function loadListingDocs(pid){
     const el=$('lsDocList'); if(!el) return;
     const { data, error } = await sb.from('listing_documents').select('*').eq('property_id',pid).order('created_at',{ascending:false});
