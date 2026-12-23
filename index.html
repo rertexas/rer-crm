@@ -1787,6 +1787,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const { data: who } = await sb.from('profiles').select('full_name,email').eq('id',profileId).maybeSingle();
     let agRow=null; try{ const r=await sb.from('agents').select('id,team,split_pct,cap_amount').eq('profile_id',profileId).maybeSingle(); agRow=r.data; }catch(e){}
     window.__afAgentId = agRow?agRow.id:null;
+    window.__curTeam = agRow?agRow.team:null;
     const f=af||{}; const ro=canEdit?'':'disabled';
     const field=(id,label,val,type='text')=>`<div><label>${label}</label><input id="af_${id}" type="${type}" value="${esc(val==null?'':val)}" ${ro}></div>`;
     el.innerHTML=`
@@ -1811,13 +1812,23 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       </div>
       <div class="panel"><h3>Commission split &amp; cap</h3>
         <p style="color:var(--muted);font-size:12px;margin-bottom:8px">Single source — this is the same split &amp; cap used on the Commission page.</p>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-          <div><label>Agent split %</label><input id="af_split_pct" type="number" step="0.001" value="${esc(agRow&&agRow.split_pct!=null?agRow.split_pct:'')}" placeholder="e.g. 70" ${ro}></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
+          <div><label>Agent split %</label><input id="af_split_pct" type="number" step="0.001" value="${esc(agRow&&agRow.split_pct!=null?agRow.split_pct:'')}" placeholder="e.g. 70" ${ro} oninput="__syncSplit('agent')"></div>
+          <div><label>Brokerage split %</label><input id="af_brokerage_pct" type="number" step="0.001" value="${esc(agRow&&agRow.split_pct!=null?(Math.round((100-agRow.split_pct)*1000)/1000):'')}" placeholder="e.g. 30" ${ro} oninput="__syncSplit('brokerage')"></div>
           <div><label>Annual cap ($)</label><input id="af_cap_amount" type="number" step="0.01" value="${esc(agRow&&agRow.cap_amount!=null?agRow.cap_amount:'')}" placeholder="e.g. 18000" ${ro}></div>
         </div>
         <label style="margin-top:10px">Notes</label><textarea id="af_notes" ${ro}>${esc(f.notes||'')}</textarea>
         ${canEdit?`<button class="btn" id="afSave" style="margin-top:14px">Save file</button><div id="afMsg"></div>`:''}
       </div>
+      ${canEdit&&agRow?`<div class="panel"><h3>Team members</h3>
+        <p style="color:var(--muted);font-size:12px;margin-bottom:8px">Realtors on ${agRow.team?('<b>'+esc(agRow.team)+'</b>'):'this team'}. If you just changed the Team name above, Save first.</p>
+        <div id="afTeamMembers"><div class="loado">Loading…</div></div>
+        <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <select id="afTeamAddPick" style="min-width:200px;width:auto"><option value="">— add a realtor —</option></select>
+          <button class="doc-btn" type="button" onclick="addTeamMember()">Add to team</button>
+        </div>
+        <div id="afTeamMsg" style="margin-top:6px"></div>
+      </div>`:''}
       <div class="panel"><h3>Private paperwork</h3>
         <p style="color:var(--muted);font-size:13px;margin-bottom:12px">Brokerage agreements, policies &amp; procedures, commission paperwork. Private to this realtor and admin staff — not the public Documents portal.</p>
         <input type="file" id="afDocFile" style="display:none" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.txt">
@@ -1830,6 +1841,32 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     pick.onclick=()=>fin.click();
     fin.onchange=()=>{ if(fin.files[0]) uploadAgentDoc(profileId, fin.files[0]); fin.value=''; };
     loadAgentDocs(profileId);
+    if(canEdit && agRow) loadTeamMembers(window.__curTeam);
+  }
+  window.__syncSplit=function(which){
+    const a=$('af_split_pct'), b=$('af_brokerage_pct'); if(!a||!b) return;
+    if(which==='agent'){ const v=parseFloat(a.value); b.value=(a.value.trim()===''||isNaN(v))?'':(Math.round((100-v)*1000)/1000); }
+    else { const v=parseFloat(b.value); a.value=(b.value.trim()===''||isNaN(v))?'':(Math.round((100-v)*1000)/1000); }
+  };
+  async function loadTeamMembers(team){
+    const el=$('afTeamMembers'); if(!el) return;
+    if(!team){ el.innerHTML='<div class="empty" style="padding:8px 0">No team set. Enter a team name above, Save, then add members.</div>'; const s0=$('afTeamAddPick'); if(s0) s0.innerHTML='<option value="">— add a realtor —</option>'; return; }
+    const { data: mem } = await sb.from('agents').select('id,name').eq('company_id',companyId).eq('team',team).order('name');
+    el.innerHTML=(mem&&mem.length)?mem.map(m=>`<div class="doc-row"><div class="doc-meta"><b>${esc(m.name||'—')}</b></div><button class="doc-btn del" type="button" onclick="removeTeamMember('${m.id}')">Remove</button></div>`).join(''):'<div class="empty" style="padding:8px 0">No members yet.</div>';
+    const { data: all } = await sb.from('agents').select('id,name,team').eq('company_id',companyId).order('name');
+    const sel=$('afTeamAddPick'); if(sel){ sel.innerHTML='<option value="">— add a realtor —</option>'+(all||[]).filter(a=>a.team!==team).map(a=>`<option value="${a.id}">${esc(a.name||'—')}${a.team?' (on '+esc(a.team)+')':''}</option>`).join(''); }
+  }
+  async function addTeamMember(){
+    const sel=$('afTeamAddPick'); const id=sel?sel.value:''; const team=window.__curTeam; const msg=$('afTeamMsg');
+    if(!team){ if(msg) msg.innerHTML='<div class="msg err">Set and save a team name first.</div>'; return; }
+    if(!id) return;
+    const { error } = await sb.from('agents').update({team}).eq('id',id);
+    if(msg) msg.innerHTML = error?`<div class="msg err">${error.message}</div>`:'<div class="msg ok">Added to team.</div>';
+    loadTeamMembers(team);
+  }
+  async function removeTeamMember(id){
+    await sb.from('agents').update({team:null}).eq('id',id);
+    loadTeamMembers(window.__curTeam);
   }
   async function saveAgentFile(profileId){
     const v=id=>{ const e=$('af_'+id); let x=e?e.value.trim():''; return x===''?null:x; };
@@ -1912,14 +1949,21 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const agNameOf = id => { const a=(agList||[]).find(x=>x.id===id); return a?(a.name||'—'):'—'; };
     const splitOf = pid => { const a=(agList||[]).find(x=>x.profile_id===pid); if(!a) return '—'; const s=a.split_pct!=null?a.split_pct+'%':''; const c=a.cap_amount?(' / cap $'+Number(a.cap_amount).toLocaleString()):''; return (s||c)?(s+c):'—'; };
     const { data: af, error: afErr } = await sb.from('agent_file').select('*');
+    // ---- License & E&O expirations ----
+    const afRows=(af||[]).map(f=>({f,d:daysUntil(f.license_expires)})).sort((a,b)=>{ if(a.d===null) return 1; if(b.d===null) return -1; return a.d-b.d; });
+    window.__licData = afRows.map(({f})=>({name:nameOf(f.profile_id), lic:f.license_number||'', licExp:f.license_expires||'', eoExp:f.eo_expires||'', ceDue:f.ce_due||''}));
     let licHtml;
     if(afErr){ licHtml=`<div class="note"><b>One-time setup needed:</b> run <b>agent-file-setup.sql</b> in Supabase to enable this report. (${esc(afErr.message)})</div>`; }
-    else if(!af||!af.length){ licHtml='<div class="empty">No agent files yet. Add license &amp; split info under <b>Agent File</b>.</div>'; }
+    else if(!af||!af.length){ licHtml='<div class="empty">No agent files yet. Add license info under <b>Agent File</b>.</div>'; }
     else {
-      const rows=af.map(f=>({f,d:daysUntil(f.license_expires)})).sort((a,b)=>{ if(a.d===null) return 1; if(b.d===null) return -1; return a.d-b.d; })
-        .map(({f})=>`<tr><td>${esc(nameOf(f.profile_id))}</td><td>${esc(f.license_number||'—')}</td><td>${f.license_expires?esc(f.license_expires)+' '+expBadge(f.license_expires):'—'}</td><td>${f.eo_expires?esc(f.eo_expires)+' '+expBadge(f.eo_expires):'—'}</td><td>${splitOf(f.profile_id)}</td></tr>`).join('');
-      licHtml=`<div class="tablewrap"><table><thead><tr><th>Realtor</th><th>License #</th><th>License expires</th><th>E&O expires</th><th>Commission split</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+      const rows=afRows.map(({f})=>`<tr><td>${esc(nameOf(f.profile_id))}</td><td>${esc(f.license_number||'—')}</td><td>${f.license_expires?esc(f.license_expires)+' '+expBadge(f.license_expires):'—'}</td><td>${f.eo_expires?esc(f.eo_expires)+' '+expBadge(f.eo_expires):'—'}</td><td>${f.ce_due?esc(f.ce_due)+' '+expBadge(f.ce_due):'—'}</td></tr>`).join('');
+      licHtml=`<div class="tablewrap"><table><thead><tr><th>Realtor</th><th>License #</th><th>License expires</th><th>E&O expires</th><th>CE due</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     }
+    // ---- Commission splits ----
+    const splitSorted=(agList||[]).slice().sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+    window.__splitData = splitSorted.map(a=>({name:a.name||'—', agent:a.split_pct!=null?a.split_pct:'', brokerage:a.split_pct!=null?(Math.round((100-a.split_pct)*1000)/1000):'', cap:a.cap_amount!=null?a.cap_amount:''}));
+    const splitRows=splitSorted.map(a=>`<tr><td>${esc(a.name||'—')}</td><td>${a.split_pct!=null?a.split_pct+'%':'—'}</td><td>${a.split_pct!=null?(Math.round((100-a.split_pct)*1000)/1000)+'%':'—'}</td><td>${a.cap_amount?'$'+Number(a.cap_amount).toLocaleString():'—'}</td></tr>`).join('');
+    const splitHtml=splitSorted.length?`<div class="tablewrap"><table><thead><tr><th>Realtor</th><th>Agent split</th><th>Brokerage split</th><th>Annual cap</th></tr></thead><tbody>${splitRows}</tbody></table></div>`:'<div class="empty">No splits set yet. Set them under <b>Agent File</b> or <b>Commission</b>.</div>';
     const { data: tx, error: txErr } = await sb.from('compliance_files').select('agent_id,status');
     const { data: lp } = await sb.from('properties').select('agent_id');
     let prodHtml;
@@ -1933,11 +1977,29 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       else prodHtml=`<div class="tablewrap"><table><thead><tr><th>Realtor</th><th>Transactions</th><th>Approved</th><th>Listings</th></tr></thead><tbody>${keys.map(k=>`<tr><td>${k==='unassigned'?'<span style="color:var(--muted)">Unassigned</span>':`<a href="#" onclick="viewAgentTxns('${k}');return false;" style="color:var(--orange);text-decoration:none;font-weight:600">${esc(agNameOf(k))}</a>`}</td><td><b>${counts[k].total}</b></td><td>${counts[k].approved}</td><td>${counts[k].listings}</td></tr>`).join('')}</tbody></table></div>`;
     }
     body.innerHTML=`
-      <div class="panel"><h3>Licenses &amp; commission splits</h3>
-        <p style="color:var(--muted);font-size:13px;margin-bottom:10px">Soonest-expiring first. <span class="badge att">Red</span> expired, <span class="badge rev">amber</span> within 60 days.</p>
+      <div class="panel"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0">License &amp; E&O expirations</h3><button class="doc-btn" type="button" onclick="printLicenses()">🖨 Print</button></div>
+        <p style="color:var(--muted);font-size:13px;margin:8px 0 10px">Soonest-expiring first. <span class="badge att">Red</span> expired, <span class="badge rev">amber</span> within 60 days.</p>
         ${licHtml}</div>
+      <div class="panel"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0">Commission splits</h3><button class="doc-btn" type="button" onclick="printSplits()">🖨 Print</button></div>
+        <p style="color:var(--muted);font-size:13px;margin:8px 0 10px">Agent and brokerage share per realtor.</p>
+        ${splitHtml}</div>
       <div class="panel"><h3>Production — transactions per realtor</h3>${prodHtml}</div>`;
   }
+  window.printReport=function(title, innerHtml){
+    const w=window.open('','_blank'); if(!w){ alert('Allow pop-ups to print.'); return; }
+    w.document.write('<!doctype html><html><head><title>'+title+'</title><style>body{font-family:Arial,Helvetica,sans-serif;margin:24px;color:#161616}h1{font-size:18px;margin:0 0 2px}.sub{color:#666;font-size:12px;margin-bottom:16px}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #ccc;padding:6px 8px;text-align:left}th{background:#f3f1ea}@media print{button{display:none}}</style></head><body><h1>The Real Estate Ranch — '+title+'</h1><div class="sub">Printed '+new Date().toLocaleDateString()+'</div>'+innerHtml+'<scr'+'ipt>window.onload=function(){setTimeout(function(){window.print();},250);}</scr'+'ipt></body></html>');
+    w.document.close();
+  };
+  window.printLicenses=function(){
+    const d=window.__licData||[]; const f=v=>v?esc(v):'—';
+    const rows=d.map(r=>`<tr><td>${esc(r.name)}</td><td>${f(r.lic)}</td><td>${f(r.licExp)}</td><td>${f(r.eoExp)}</td><td>${f(r.ceDue)}</td></tr>`).join('');
+    window.printReport('Agent License &amp; E&O Expirations', `<table><thead><tr><th>Realtor</th><th>License #</th><th>License expires</th><th>E&O expires</th><th>CE due</th></tr></thead><tbody>${rows}</tbody></table>`);
+  };
+  window.printSplits=function(){
+    const d=window.__splitData||[];
+    const rows=d.map(r=>`<tr><td>${esc(r.name)}</td><td>${r.agent!==''?r.agent+'%':'—'}</td><td>${r.brokerage!==''?r.brokerage+'%':'—'}</td><td>${r.cap!==''?'$'+Number(r.cap).toLocaleString():'—'}</td></tr>`).join('');
+    window.printReport('Commission Splits', `<table><thead><tr><th>Realtor</th><th>Agent split</th><th>Brokerage split</th><th>Annual cap</th></tr></thead><tbody>${rows}</tbody></table>`);
+  };
 
   // ===== Listing detail + documents =====
   async function openListing(id){
