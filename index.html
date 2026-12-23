@@ -276,6 +276,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       {v:'teams',t:'Teams',special:'teams',boAdmin:true},
       {v:'directory',t:'Directory',special:'directory'},
       {v:'agentfile',t:'Agent File',special:'agentfile'},
+      {v:'docportal',t:'Documents',special:'docportal'},
       {v:'backoffice',t:'Back Office',tbl:'profiles',cols:['full_name','tier','email'],boAdmin:true},
     ]},
   ];
@@ -385,6 +386,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       if (m.special === 'directory') return renderDirectory(body);
       if (m.special === 'calendar')  return renderCalendar(body);
       if (m.special === 'agentfile') return renderAgentFile(body);
+      if (m.special === 'docportal') return renderDocPortal(body);
       if (m.special === 'reports')   return renderReports(body);
       if (m.special === 'marketing') return renderMarketing(body);
       if (m.special === 'commission')return renderCommission(body);
@@ -1650,7 +1652,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       inner = `<div class="tablewrap"><table><thead><tr><th>Realtor</th><th>Deals</th><th>Sales volume</th><th>Full commission</th><th>To realtor</th><th>To brokerage</th></tr></thead><tbody>${rows}<tr style="border-top:2px solid var(--line)"><td><b>TOTAL</b></td><td><b>${g.deals}</b></td><td><b>${money(g.sales)}</b></td><td><b>${money(g.full)}</b></td><td><b>${money(g.realtor)}</b></td><td><b>${money(g.brokerage)}</b></td></tr></tbody></table></div>`;
     }
     // ===== Cap tracker (calendar year, resets Jan 1) =====
-    const yr = new Date().getFullYear();
+    const yr = Number(window.__commYear)||new Date().getFullYear();
     const capYtd = {};
     (cf||[]).forEach(f=>{
       const c=(f.items&&f.items.__commission)?f.items.__commission:null;
@@ -1662,22 +1664,33 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const isAgent = profile.tier==='agent';
     const myId = (typeof agentId!=='undefined')?agentId:null;
     const capAgents = (agList||[]).filter(a=> isAgent ? a.id===myId : true).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+    window.__capAgentIds = capAgents.map(a=>a.id);
     const capRows = capAgents.map(a=>{
       const ytd=capYtd[a.id]||0; const cap=Number(a.cap_amount)||0; const sp=a.split_pct!=null?a.split_pct:'';
       const capped=cap>0&&ytd>=cap; const rem=cap>0?Math.max(0,cap-ytd):null; const pct=cap>0?Math.min(100,Math.round(ytd/cap*100)):0;
       const prog=cap>0?`<div class="prog" style="margin-top:4px;max-width:160px"><i style="width:${pct}%"></i></div>`:'';
       const status=capped?'<span class="badge app">CAPPED — 100%</span>':(cap>0?pct+'% to cap':'<span style="color:var(--muted)">No cap set</span>');
+      const dn=esc((a.name||'').toLowerCase());
       if(isAgent){
-        return `<tr><td>${esc(a.name||'—')}</td><td>${sp!==''?sp+'%':'—'}</td><td>${cap>0?money(cap):'—'}</td><td>${money(ytd)}</td><td>${rem!=null?money(rem):'—'}</td><td>${status}${prog}</td></tr>`;
+        return `<tr data-name="${dn}"><td>${esc(a.name||'—')}</td><td>${sp!==''?sp+'%':'—'}</td><td>${cap>0?money(cap):'—'}</td><td>${money(ytd)}</td><td>${rem!=null?money(rem):'—'}</td><td>${status}${prog}</td></tr>`;
       }
-      return `<tr><td>${esc(a.name||'—')}</td><td><input type="number" step="0.001" value="${sp}" id="cap_sp_${a.id}" style="width:72px"></td><td><input type="number" step="0.01" value="${cap||''}" id="cap_amt_${a.id}" style="width:104px"></td><td>${money(ytd)}</td><td>${rem!=null?money(rem):'—'}</td><td>${status}${prog}<button class="doc-btn" type="button" onclick="saveCap('${a.id}',this)" style="margin-left:8px">Save</button></td></tr>`;
+      return `<tr data-name="${dn}"><td>${esc(a.name||'—')}</td><td><input type="number" step="0.001" value="${sp}" id="cap_sp_${a.id}" style="width:72px"></td><td><input type="number" step="0.01" value="${cap||''}" id="cap_amt_${a.id}" style="width:104px"></td><td>${money(ytd)}</td><td>${rem!=null?money(rem):'—'}</td><td>${status}${prog}</td></tr>`;
     }).join('');
     const capHead = isAgent
       ? `<tr><th>Realtor</th><th>Split</th><th>Annual cap</th><th>To brokerage (${yr})</th><th>Remaining</th><th>Status</th></tr>`
       : `<tr><th>Realtor</th><th>Split %</th><th>Cap ($)</th><th>To brokerage (${yr})</th><th>Remaining</th><th>Status</th></tr>`;
+    const curY=new Date().getFullYear();
+    const yrOpts=[curY+1,curY,curY-1,curY-2,curY-3].map(y=>`<option value="${y}" ${y===yr?'selected':''}>${y}</option>`).join('');
+    const controls=`<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+      <div style="display:flex;gap:6px;align-items:center"><label style="margin:0;font-weight:600">Year</label><select id="commYear" onchange="window.__commYear=this.value;renderView('commission')" style="width:auto;min-width:90px">${yrOpts}</select></div>
+      <input id="capSearch" placeholder="Search realtor…" oninput="window.__capFilter(this.value)" style="flex:1;min-width:160px">
+    </div>`;
+    const saveAllBtn=(!isAgent)?`<div style="margin-top:12px"><button class="btn" type="button" onclick="saveAllCaps(this)">Save all splits &amp; caps</button><span id="capSaveMsg" style="margin-left:10px;color:var(--muted);font-size:13px"></span></div>`:'';
     const capPanel = `<div class="panel"><h3>Cap tracker — ${yr}</h3>
-      <p style="color:var(--muted);font-size:13px;margin-bottom:10px">${isAgent?'Your progress toward your annual cap. Once you cap, you keep 100% for the rest of the year (resets Jan 1).':'Set each realtor&#39;s split and annual cap. The brokerage share of each closing counts toward the cap; once reached, the realtor keeps 100% until Jan 1.'}</p>
-      <div class="tablewrap"><table><thead>${capHead}</thead><tbody>${capRows||'<tr><td colspan="6" class="empty">No realtors.</td></tr>'}</tbody></table></div></div>`;
+      <p style="color:var(--muted);font-size:13px;margin-bottom:10px">${isAgent?'Your progress toward your annual cap. Once you cap, you keep 100% for the rest of the year (resets Jan 1).':'Set each realtor&#39;s split and annual cap, then click <b>Save all</b>. The brokerage share of each closing counts toward the cap; once reached, the realtor keeps 100% until Jan 1.'}</p>
+      ${controls}
+      <div class="tablewrap"><table><thead>${capHead}</thead><tbody>${capRows||'<tr><td colspan="6" class="empty">No realtors.</td></tr>'}</tbody></table></div>
+      ${saveAllBtn}</div>`;
     body.innerHTML = capPanel + `<div class="panel"><h3>Commission rollup</h3><p style="color:var(--muted);font-size:13px;margin-bottom:10px">Totals from each transaction's saved Commission breakdown. ${profile.tier==='agent'?'Shows your own transactions.':'Whole brokerage.'}</p>${inner}</div>`;
   }
   async function saveCap(aid, btn){
@@ -1686,6 +1699,21 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     if(btn){ btn.textContent='Saving…'; btn.disabled=true; }
     const { error } = await sb.from('agents').update(upd).eq('id',aid);
     if(btn){ btn.textContent=error?'Error':'Saved ✓'; btn.disabled=false; setTimeout(()=>{btn.textContent='Save';},1500); }
+  }
+  window.__capFilter=function(q){ q=(q||'').toLowerCase(); document.querySelectorAll('tr[data-name]').forEach(tr=>{ tr.style.display = tr.getAttribute('data-name').includes(q)?'':'none'; }); };
+  async function saveAllCaps(btn){
+    const ids=window.__capAgentIds||[];
+    if(btn){ btn.disabled=true; btn.textContent='Saving…'; }
+    let n=0, err=0;
+    for(const id of ids){
+      const spE=$('cap_sp_'+id), amE=$('cap_amt_'+id); if(!spE&&!amE) continue;
+      const sp=spE&&spE.value.trim()!==''?parseFloat(spE.value):null;
+      const am=amE&&amE.value.trim()!==''?parseFloat(amE.value):null;
+      const { error } = await sb.from('agents').update({ split_pct:(sp!=null&&!isNaN(sp))?sp:null, cap_amount:(am!=null&&!isNaN(am))?am:null }).eq('id',id);
+      if(error) err++; else n++;
+    }
+    const msg=$('capSaveMsg'); if(msg) msg.textContent='Saved '+n+' realtor'+(n===1?'':'s')+(err?(' — '+err+' failed'):'')+'.';
+    if(btn){ btn.disabled=false; btn.textContent='Save all splits & caps'; }
   }
 
   // ===== Accounting (brokerage ledger — back office only) =====
@@ -1757,7 +1785,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const { data: af, error } = await sb.from('agent_file').select('*').eq('profile_id',profileId).maybeSingle();
     if(error){ el.innerHTML=`<div class="note"><b>One-time setup needed:</b> run <b>agent-file-setup.sql</b> in Supabase, then reload this page. (${esc(error.message)})</div>`; return; }
     const { data: who } = await sb.from('profiles').select('full_name,email').eq('id',profileId).maybeSingle();
-    let agRow=null; try{ const r=await sb.from('agents').select('id,team').eq('profile_id',profileId).maybeSingle(); agRow=r.data; }catch(e){}
+    let agRow=null; try{ const r=await sb.from('agents').select('id,team,split_pct,cap_amount').eq('profile_id',profileId).maybeSingle(); agRow=r.data; }catch(e){}
     window.__afAgentId = agRow?agRow.id:null;
     const f=af||{}; const ro=canEdit?'':'disabled';
     const field=(id,label,val,type='text')=>`<div><label>${label}</label><input id="af_${id}" type="${type}" value="${esc(val==null?'':val)}" ${ro}></div>`;
@@ -1781,9 +1809,13 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
           <div><label>Continuing-ed due ${f.ce_due?expBadge(f.ce_due):''}</label><input id="af_ce_due" type="date" value="${esc(f.ce_due||'')}" ${ro}></div>
         </div>
       </div>
-      <div class="panel"><h3>Commission split</h3>
-        <label>Split / plan</label><input id="af_commission_split" value="${esc(f.commission_split||'')}" placeholder="e.g. 70/30, 80/20 to 18k cap, 100% + 295/txn" ${ro}>
-        <label>Notes</label><textarea id="af_notes" ${ro}>${esc(f.notes||'')}</textarea>
+      <div class="panel"><h3>Commission split &amp; cap</h3>
+        <p style="color:var(--muted);font-size:12px;margin-bottom:8px">Single source — this is the same split &amp; cap used on the Commission page.</p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div><label>Agent split %</label><input id="af_split_pct" type="number" step="0.001" value="${esc(agRow&&agRow.split_pct!=null?agRow.split_pct:'')}" placeholder="e.g. 70" ${ro}></div>
+          <div><label>Annual cap ($)</label><input id="af_cap_amount" type="number" step="0.01" value="${esc(agRow&&agRow.cap_amount!=null?agRow.cap_amount:'')}" placeholder="e.g. 18000" ${ro}></div>
+        </div>
+        <label style="margin-top:10px">Notes</label><textarea id="af_notes" ${ro}>${esc(f.notes||'')}</textarea>
         ${canEdit?`<button class="btn" id="afSave" style="margin-top:14px">Save file</button><div id="afMsg"></div>`:''}
       </div>
       <div class="panel"><h3>Private paperwork</h3>
@@ -1801,10 +1833,17 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   }
   async function saveAgentFile(profileId){
     const v=id=>{ const e=$('af_'+id); let x=e?e.value.trim():''; return x===''?null:x; };
-    const row={ profile_id:profileId, company_id:companyId, license_number:v('license_number'), license_expires:v('license_expires'), eo_carrier:v('eo_carrier'), eo_expires:v('eo_expires'), ce_due:v('ce_due'), commission_split:v('commission_split'), phone:v('phone'), cell:v('cell'), office_phone:v('office_phone'), notes:v('notes'), updated_at:new Date().toISOString() };
+    const row={ profile_id:profileId, company_id:companyId, license_number:v('license_number'), license_expires:v('license_expires'), eo_carrier:v('eo_carrier'), eo_expires:v('eo_expires'), ce_due:v('ce_due'), phone:v('phone'), cell:v('cell'), office_phone:v('office_phone'), notes:v('notes'), updated_at:new Date().toISOString() };
     $('afMsg').innerHTML='<div class="loado">Saving…</div>';
     const { error } = await sb.from('agent_file').upsert(row,{onConflict:'profile_id'});
-    const teamEl=$('af_team'); if(teamEl && window.__afAgentId){ const tv=teamEl.value.trim(); await sb.from('agents').update({team:tv===''?null:tv}).eq('id',window.__afAgentId); }
+    if(window.__afAgentId){
+      const spEl=$('af_split_pct'), capEl=$('af_cap_amount'), teamEl=$('af_team');
+      const sp=spEl&&spEl.value.trim()!==''?parseFloat(spEl.value):null;
+      const cap=capEl&&capEl.value.trim()!==''?parseFloat(capEl.value):null;
+      const agUpd={ split_pct:(sp!=null&&!isNaN(sp))?sp:null, cap_amount:(cap!=null&&!isNaN(cap))?cap:null };
+      if(teamEl){ const tv=teamEl.value.trim(); agUpd.team=tv===''?null:tv; }
+      await sb.from('agents').update(agUpd).eq('id',window.__afAgentId);
+    }
     $('afMsg').innerHTML = error?`<div class="msg err">${error.message}</div>`:`<div class="msg ok">Saved.</div>`;
   }
   async function loadAgentDocs(profileId){
@@ -1829,19 +1868,56 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   async function viewAgentDoc(path){ const { data, error } = await sb.storage.from('documents').createSignedUrl(path,3600); if(error){ alert(error.message); return; } window.open(data.signedUrl,'_blank'); }
   async function deleteAgentDoc(id, profileId){ if(!confirm('Delete this document? This cannot be undone.')) return; const { data:d } = await sb.from('agent_documents').select('path').eq('id',id).single(); if(d&&d.path) await sb.storage.from('documents').remove([d.path]); await sb.from('agent_documents').delete().eq('id',id); loadAgentDocs(profileId); }
 
+  // ===== Documents portal (company-wide, public to all staff) =====
+  async function renderDocPortal(body){
+    const admin = profile.tier!=='agent';
+    body.innerHTML = `
+      <div class="note">Company documents — brokerage agreements, policies &amp; procedures, forms and templates. Visible to everyone at the brokerage.${admin?' Admin staff can upload and remove.':''}</div>
+      ${admin?`<div class="panel"><h3>Upload a document</h3>
+        <input type="file" id="dpFile" style="display:none" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt">
+        <button class="btn-add" type="button" id="dpPick">+ Upload document</button>
+        <div id="dpMsg" style="margin-top:10px"></div></div>`:''}
+      <div class="panel"><h3>Documents</h3><div id="dpList"><div class="loado">Loading…</div></div></div>`;
+    if(admin){ const pick=$('dpPick'), fin=$('dpFile'); pick.onclick=()=>fin.click(); fin.onchange=()=>{ if(fin.files[0]) uploadPortalDoc(fin.files[0]); fin.value=''; }; }
+    loadPortalDocs();
+  }
+  async function loadPortalDocs(){
+    const el=$('dpList'); if(!el) return;
+    const { data, error } = await sb.storage.from('documents').list(`${companyId}/portal`, {limit:200, sortBy:{column:'created_at',order:'desc'}});
+    if(error){ el.innerHTML=`<div class="empty" style="padding:12px 0">${esc(error.message)}</div>`; return; }
+    const files=(data||[]).filter(f=>f.name && f.name!=='.emptyFolderPlaceholder');
+    if(!files.length){ el.innerHTML=`<div class="empty" style="padding:12px 0">No documents yet.</div>`; return; }
+    const admin = profile.tier!=='agent';
+    const nice=n=>n.replace(/^\d+-/,'');
+    el.innerHTML=files.map(f=>{ const p=`${companyId}/portal/${f.name}`; const kb=(f.metadata&&f.metadata.size)?Math.round(f.metadata.size/1024)+' KB · ':''; const dt=f.created_at?new Date(f.created_at).toLocaleDateString():''; return `<div class="doc-row"><div class="doc-ic">📄</div><div class="doc-meta"><b>${esc(nice(f.name))}</b><span>${kb}${dt}</span></div><button class="doc-btn" type="button" onclick="viewPortalDoc('${esc(p)}')">View</button>${admin?`<button class="doc-btn del" type="button" onclick="deletePortalDoc('${esc(f.name)}')">Delete</button>`:''}</div>`; }).join('');
+  }
+  async function uploadPortalDoc(file){
+    const msg=$('dpMsg');
+    if(!companyId){ msg.innerHTML=`<div class="msg err">No brokerage linked.</div>`; return; }
+    msg.innerHTML=`<div class="loado">Uploading ${esc(file.name)}…</div>`;
+    const safe=file.name.replace(/[^a-zA-Z0-9._-]/g,'_');
+    const path=`${companyId}/portal/${Date.now()}-${safe}`;
+    const { error } = await sb.storage.from('documents').upload(path, file, { contentType:file.type||'application/octet-stream', upsert:false });
+    if(error){ msg.innerHTML=`<div class="msg err">${error.message}</div>`; return; }
+    msg.innerHTML=`<div class="msg ok">Uploaded.</div>`; loadPortalDocs();
+  }
+  async function viewPortalDoc(path){ const { data, error } = await sb.storage.from('documents').createSignedUrl(path,3600); if(error){ alert(error.message); return; } window.open(data.signedUrl,'_blank'); }
+  async function deletePortalDoc(name){ if(!confirm('Delete this document? This cannot be undone.')) return; await sb.storage.from('documents').remove([`${companyId}/portal/${name}`]); loadPortalDocs(); }
+
   async function renderReports(body){
     body.innerHTML='<div class="loado">Building reports…</div>';
     const { data: people } = await sb.from('profiles').select('id,full_name,email,tier');
     const nameOf = id => { const p=(people||[]).find(x=>x.id===id); return p?(p.full_name||p.email):'—'; };
-    const { data: agList } = await sb.from('agents').select('id,name');
+    const { data: agList } = await sb.from('agents').select('id,name,split_pct,cap_amount,profile_id');
     const agNameOf = id => { const a=(agList||[]).find(x=>x.id===id); return a?(a.name||'—'):'—'; };
+    const splitOf = pid => { const a=(agList||[]).find(x=>x.profile_id===pid); if(!a) return '—'; const s=a.split_pct!=null?a.split_pct+'%':''; const c=a.cap_amount?(' / cap $'+Number(a.cap_amount).toLocaleString()):''; return (s||c)?(s+c):'—'; };
     const { data: af, error: afErr } = await sb.from('agent_file').select('*');
     let licHtml;
     if(afErr){ licHtml=`<div class="note"><b>One-time setup needed:</b> run <b>agent-file-setup.sql</b> in Supabase to enable this report. (${esc(afErr.message)})</div>`; }
     else if(!af||!af.length){ licHtml='<div class="empty">No agent files yet. Add license &amp; split info under <b>Agent File</b>.</div>'; }
     else {
       const rows=af.map(f=>({f,d:daysUntil(f.license_expires)})).sort((a,b)=>{ if(a.d===null) return 1; if(b.d===null) return -1; return a.d-b.d; })
-        .map(({f})=>`<tr><td>${esc(nameOf(f.profile_id))}</td><td>${esc(f.license_number||'—')}</td><td>${f.license_expires?esc(f.license_expires)+' '+expBadge(f.license_expires):'—'}</td><td>${f.eo_expires?esc(f.eo_expires)+' '+expBadge(f.eo_expires):'—'}</td><td>${esc(f.commission_split||'—')}</td></tr>`).join('');
+        .map(({f})=>`<tr><td>${esc(nameOf(f.profile_id))}</td><td>${esc(f.license_number||'—')}</td><td>${f.license_expires?esc(f.license_expires)+' '+expBadge(f.license_expires):'—'}</td><td>${f.eo_expires?esc(f.eo_expires)+' '+expBadge(f.eo_expires):'—'}</td><td>${splitOf(f.profile_id)}</td></tr>`).join('');
       licHtml=`<div class="tablewrap"><table><thead><tr><th>Realtor</th><th>License #</th><th>License expires</th><th>E&O expires</th><th>Commission split</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     }
     const { data: tx, error: txErr } = await sb.from('compliance_files').select('agent_id,status');
