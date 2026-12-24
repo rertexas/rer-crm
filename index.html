@@ -198,6 +198,18 @@
   </main>
 </div>
 
+<!-- PENDING APPROVAL -->
+<div id="pending" class="hidden" style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#161616">
+  <div style="max-width:440px;width:100%;background:#fff;border-radius:14px;padding:32px;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.4)">
+    <div style="font-size:40px;margin-bottom:8px">⏳</div>
+    <h2 style="margin:0 0 10px;font-size:20px;color:#161616">Your account is awaiting approval</h2>
+    <p style="color:#555;font-size:14.5px;line-height:1.55;margin-bottom:8px">Thanks for signing up to <b>The Real Estate Ranch CRM</b>. For security, a new account can't see anything until an administrator approves it.</p>
+    <p style="color:#555;font-size:14.5px;line-height:1.55;margin-bottom:20px">Please contact <b>Chana</b> or <b>Lindsay</b> to have your access turned on, then sign in again.</p>
+    <p id="pendingWho" style="color:#999;font-size:12.5px;margin-bottom:18px"></p>
+    <button id="pendingSignout" type="button" style="background:#161616;color:#fff;border:none;border-radius:8px;padding:10px 20px;cursor:pointer;font:inherit">Sign out</button>
+  </div>
+</div>
+
 <!-- ADD MODAL -->
 <div id="modal" class="modal hidden">
   <div class="modal-card">
@@ -251,10 +263,10 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   const GROUPS = [
     {label:'', items:[{v:'dashboard',t:'Dashboard',special:'dashboard'}]},
     {label:'CRM', items:[
-      {v:'leads',t:'Leads',tbl:'leads',cols:['name','status','source','interest']},
-      {v:'contacts',t:'Contacts',tbl:'contacts',cols:['name','email','phone','market']},
-      {v:'buyers',t:'Buyers',tbl:'buyers',cols:['name','email','phone','market']},
-      {v:'sellers',t:'Sellers',tbl:'sellers',cols:['name','email','phone','market']},
+      {v:'leads',t:'Leads',tbl:'leads',cols:['name','status','source','interest'],crm:true},
+      {v:'contacts',t:'Contacts',tbl:'contacts',cols:['name','email','phone','market'],crm:true},
+      {v:'buyers',t:'Buyers',tbl:'buyers',cols:['name','email','phone','market'],crm:true},
+      {v:'sellers',t:'Sellers',tbl:'sellers',cols:['name','email','phone','market'],crm:true},
     ]},
     {label:'Listings', items:[
       {v:'listings',t:'Listings',special:'listings'},
@@ -267,9 +279,9 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       {v:'accounting',t:'Accounting',special:'accounting',boAdmin:true},
     ]},
     {label:'Work', items:[
-      {v:'calendar',t:'Calendar',special:'calendar'},
-      {v:'tasks',t:'Tasks',tbl:'tasks',cols:['title','status','priority','due_date']},
-      {v:'marketing',t:'Marketing',special:'marketing'},
+      {v:'calendar',t:'Calendar',special:'calendar',crm:true},
+      {v:'tasks',t:'Tasks',tbl:'tasks',cols:['title','status','priority','due_date'],crm:true},
+      {v:'marketing',t:'Marketing',special:'marketing',crm:true},
       {v:'reports',t:'Reports',special:'reports',boAdmin:true},
     ]},
     {label:'Company', items:[
@@ -277,7 +289,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       {v:'directory',t:'Directory',special:'directory'},
       {v:'agentfile',t:'Agent File',special:'agentfile'},
       {v:'docportal',t:'Documents',special:'docportal'},
-      {v:'backoffice',t:'Back Office',tbl:'profiles',cols:['full_name','tier','email'],boAdmin:true},
+      {v:'backoffice',t:'Back Office',special:'backoffice',boAdmin:true},
     ]},
   ];
   const ALL = {}; GROUPS.forEach(g=>g.items.forEach(i=>ALL[i.v]=i));
@@ -326,8 +338,9 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
 
   function buildNav(isAgent){
     const nav = $('nav'); nav.innerHTML = '';
+    const crmOk = hasCrmAccess();
     GROUPS.forEach(g => {
-      const items = g.items.filter(i => !(i.boAdmin && isAgent));
+      const items = g.items.filter(i => !(i.boAdmin && isAgent) && !(i.crm && !crmOk));
       if(!items.length) return;
       const wrap = document.createElement('div'); wrap.className='nav-group';
       if(g.label) wrap.innerHTML = `<div class="glabel">${g.label}</div>`;
@@ -359,11 +372,36 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       if(pids.length){ const {data:pf}=await sb.from('profiles').select('id,email').in('id',pids); (pf||[]).forEach(p=>em[p.id]=p.email||''); try{ const {data:afs}=await sb.from('agent_file').select('profile_id,phone,cell').in('profile_id',pids); (afs||[]).forEach(a=>ph[a.profile_id]=a.phone||a.cell||''); }catch(e){} }
       window.__agentContacts = (al||[]).map(a=>({id:a.id,name:a.name,email:em[a.profile_id]||'',phone:ph[a.profile_id]||''}));
     }
+    // ---- Access gate (new-account approval) ----
+    // Existing users are grandfathered by signup date so no one is locked out; only accounts
+    // created after the gate went live must be approved by an admin before they see anything.
+    if (!isApproved()) {
+      $('login').classList.add('hidden'); $('app').classList.add('hidden');
+      const pend = $('pending'); if(pend){ pend.classList.remove('hidden'); const w=$('pendingWho'); if(w) w.textContent='Signed in as '+(profile.email||''); const so=$('pendingSignout'); if(so) so.onclick=async()=>{ await sb.auth.signOut(); location.reload(); }; }
+      return;
+    }
+    const pend0=$('pending'); if(pend0) pend0.classList.add('hidden');
     $('login').classList.add('hidden'); $('app').classList.remove('hidden');
     $('whoami').textContent = (profile.full_name || profile.email || '');
     $('tierPill').textContent = TIERS[profile.tier] || 'Agent';
     buildNav(profile.tier === 'agent');
     renderView('dashboard');
+  }
+  // Date the approval gate went live. Accounts created before this are grandfathered (already in use).
+  const ACCESS_GATE_SINCE = new Date('2026-12-24T21:30:00Z');
+  function isGrandfathered(){ if(!profile) return false; if(!profile.created_at) return true; /* legacy account with no profile row → existing user */ return new Date(profile.created_at) < ACCESS_GATE_SINCE; }
+  function isApproved(){
+    if(!profile) return false;
+    if(profile.tier && profile.tier !== 'agent') return true;      // admins/owner always
+    if(isGrandfathered()) return true;                              // existing users keep access
+    return !!(profile.compliance_access || profile.marketing_access); // new agents need admin approval
+  }
+  // CRM (leads/contacts/buyers/sellers/marketing/tasks/calendar) is opt-in for agents.
+  function hasCrmAccess(){
+    if(!profile) return false;
+    if(profile.tier && profile.tier !== 'agent') return true;
+    if(isGrandfathered()) return true;
+    return !!profile.marketing_access;
   }
 
   async function count(table) {
@@ -373,6 +411,12 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
 
   async function renderView(v) {
     const m = ALL[v]; if(!m) return;
+    // Enforce access: CRM-only views for agents without CRM access, admin-only views for agents.
+    const isAgent = profile && profile.tier==='agent';
+    if((m.crm && !hasCrmAccess()) || (m.boAdmin && isAgent)){
+      $('viewBody').innerHTML = `<div class="note">This section isn't part of your access. If you need it, ask Chana or Lindsay to turn it on for you.</div>`;
+      $('viewTitle').textContent = m.t; return;
+    }
     curView = v;
     window.__complFilterAgent = (arguments[1] && arguments[1].agent) || null;
     if(v!=='compliance') window.__naPopped = false;
@@ -392,6 +436,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       if (m.special === 'marketing') return renderMarketing(body);
       if (m.special === 'commission')return renderCommission(body);
       if (m.special === 'accounting')return renderAccounting(body);
+      if (m.special === 'backoffice') return renderBackOffice(body);
       if (m.special === 'stub')      return renderStub(body, m);
       return renderTable(body, m);
     } catch (e) { body.innerHTML = `<div class="msg err">${e.message}</div>`; }
@@ -1996,6 +2041,61 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   }
   async function viewPortalDoc(path){ const { data, error } = await sb.storage.from('documents').createSignedUrl(path,3600); if(error){ alert(error.message); return; } window.open(data.signedUrl,'_blank'); }
   async function deletePortalDoc(name){ if(!confirm('Delete this document? This cannot be undone.')) return; await sb.storage.from('documents').remove([`${companyId}/portal/${name}`]); loadPortalDocs(); }
+
+  async function renderBackOffice(body){
+    const { data, error } = await sb.from('profiles').select('id,full_name,email,tier,compliance_access,marketing_access,created_at').order('tier').order('full_name');
+    if(error){ body.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
+    const people = data || [];
+    const gate = ACCESS_GATE_SINCE.getTime();
+    const isAgent = p => !p.tier || p.tier==='agent';
+    const grandf = p => p.created_at && new Date(p.created_at).getTime() < gate;
+    const approved = p => !isAgent(p) || grandf(p) || p.compliance_access || p.marketing_access;
+    const pending = people.filter(p => isAgent(p) && !approved(p));
+    const yn = b => b ? '✓' : '—';
+    const pendRows = pending.map(p => `<tr>
+        <td><b>${esc(p.full_name||'—')}</b></td>
+        <td class="dir">${p.email?`<a href="mailto:${p.email}">${esc(p.email)}</a>`:'—'}</td>
+        <td>${p.created_at?new Date(p.created_at).toLocaleDateString():'—'}</td>
+        <td><button class="btn-add" type="button" style="padding:4px 10px;font-size:12px" onclick="approveUser('${p.id}',false)">Approve (compliance)</button>
+            <button class="btn-add sec" type="button" style="padding:4px 10px;font-size:12px" onclick="approveUser('${p.id}',true)">Approve + CRM</button></td>
+      </tr>`).join('');
+    const pendPanel = `<div class="panel" style="border:1.5px solid #C08A24;background:#FFF8EC">
+        <h3>⏳ Awaiting approval ${pending.length?`<span class="pill" style="background:#C08A24;color:#fff">${pending.length}</span>`:''}</h3>
+        ${pending.length
+          ? `<p style="color:#8a5a12;font-size:13px;margin-bottom:10px">These people created an account but can't see anything until you approve them. <b>Approve (compliance)</b> gives the core brokerage tools; <b>Approve + CRM</b> also turns on Leads, Contacts, Marketing and Calendar.</p>
+             <div class="tablewrap"><table><thead><tr><th>Name</th><th>Email</th><th>Signed up</th><th>Approve</th></tr></thead><tbody>${pendRows}</tbody></table></div>`
+          : `<p style="color:var(--muted);font-size:13px;margin:0">No accounts are waiting. New sign-ups will appear here until you approve them.</p>`}
+      </div>`;
+    const rows = people.map(p => {
+      const adm = !isAgent(p);
+      const gf = grandf(p);
+      const access = adm ? '<span class="badge app">Full (admin)</span>'
+        : (approved(p) ? `<span class="badge app">Approved</span>${gf?' <span style="color:var(--muted);font-size:11px">(existing)</span>':''}`
+          : '<span class="badge att">Pending</span>');
+      const crm = adm||gf ? '✓ (all)' : (p.marketing_access ? '✓' : '—');
+      const toggles = adm ? '<span style="color:var(--muted);font-size:12px">—</span>'
+        : `<label style="font-size:12px;display:inline-flex;gap:4px;align-items:center;margin-right:10px"><input type="checkbox" ${(gf||p.compliance_access)?'checked':''} ${gf?'disabled':''} onchange="setAccess('${p.id}','compliance_access',this.checked)"> core</label>
+           <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center"><input type="checkbox" ${(gf||p.marketing_access)?'checked':''} ${gf?'disabled':''} onchange="setAccess('${p.id}','marketing_access',this.checked)"> CRM</label>`;
+      return `<tr><td><b>${esc(p.full_name||'—')}</b></td><td>${TIERS[p.tier]||p.tier||'Agent'}</td><td class="dir">${p.email?`<a href="mailto:${p.email}">${esc(p.email)}</a>`:'—'}</td><td>${access}</td><td>${toggles}</td></tr>`;
+    }).join('');
+    body.innerHTML = pendPanel + `<div class="panel"><h3>All people &amp; access</h3>
+        <p style="color:var(--muted);font-size:12.5px;margin-bottom:10px">Admins and owners have full access. Existing users (before the approval gate) are marked <b>(existing)</b> and always have access. For newer agents, tick <b>core</b> to approve them and <b>CRM</b> to add Leads/Contacts/Marketing/Calendar.</p>
+        <div class="tablewrap"><table><thead><tr><th>Name</th><th>Role</th><th>Email</th><th>Access</th><th>Turn access on/off</th></tr></thead><tbody>${rows}</tbody></table></div>
+        <div id="boMsg" style="margin-top:8px"></div></div>`;
+  }
+  async function approveUser(id, withCrm){
+    const patch = { compliance_access:true }; if(withCrm) patch.marketing_access=true;
+    const { error } = await sb.from('profiles').update(patch).eq('id', id);
+    const msg=$('boMsg');
+    if(error){ if(msg) msg.innerHTML=`<div class="msg err">Could not approve: ${esc(error.message)}</div>`; else alert(error.message); return; }
+    renderBackOffice($('viewBody'));
+  }
+  async function setAccess(id, field, val){
+    const { error } = await sb.from('profiles').update({ [field]: !!val }).eq('id', id);
+    const msg=$('boMsg');
+    if(error){ if(msg) msg.innerHTML=`<div class="msg err">Could not update: ${esc(error.message)} — this may need a database permission (RLS) for admins to edit profiles.</div>`; return; }
+    if(msg) msg.innerHTML=`<div class="msg ok">Saved.</div>`;
+  }
 
   async function renderReports(body){
     body.innerHTML='<div class="loado">Building reports…</div>';
