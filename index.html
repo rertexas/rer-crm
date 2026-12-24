@@ -1029,7 +1029,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
           <summary style="cursor:pointer;font-weight:600;font-size:13px">📋 Rules &amp; deadlines for every file</summary>
           <div style="font-size:12.5px;color:#444;margin-top:8px;line-height:1.55">
             <b>Every file:</b> every party signs and initials every page that calls for it (co-buyers, co-tenants and spouses included); the address, names, price or rent, earnest money, commission % and closing date match across every document; all commission is paid to <b>The Real Estate Ranch, LLC (lic. 9007202)</b>, never the agent directly; forms carry RER as broker, not an individual or a former brokerage.<br><br>
-            <b>Phase deadlines:</b> <b>Phase 1</b> within 2 business days of signing the IABS and the rep or listing agreement · <b>Phase 2</b> within 2 business days of the effective date · <b>Phase 3</b> within 2 business days of closing or lease signing (5 business days for items that depend on the other side). The commission check is released only when Phase 3 is approved.<br><br>
+            <b>Phase deadlines:</b> <b>Phase 1</b> within 2 business days of signing the IABS and the rep or listing agreement · <b>Phase 2</b> within 2 business days of the effective date. <b>After the original contract is turned in there is no deadline</b> on the remaining closing items — turn them in as they come. The commission check is released only when the closing phase is approved.<br><br>
             <b>MLS (PBBOR, amended 05/06/2026):</b> a listing goes into the MLS within 2 business days of the seller signing; the listing broker reports the closing and sold price within 48 hours; when RER is the buyer's agent the other side has up to 48 hours more after our notice. MLS violations not cured within 2 business days draw a <b>$200 fine</b>.
           </div>
         </details>
@@ -1101,7 +1101,11 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       const btn = canReview ? (a
         ? `<button class="doc-btn" type="button" onclick="unapproveDoc('${d.id}',this)">Unapprove</button>`
         : `<button class="doc-btn" style="border-color:var(--green);color:var(--green)" type="button" onclick="approveDoc('${d.id}',this)">Approve</button>`) : '';
-      return `<div class="doc-row"><div class="doc-ic">📄</div><div class="doc-meta"><b>${esc(d.name)}</b><span>${d.size?Math.round(d.size/1024)+' KB · ':''}${new Date(d.created_at).toLocaleDateString()} · ${stat}</span></div><button class="doc-btn" type="button" onclick="viewDoc('${esc(d.path)}')">View</button><button class="doc-btn" type="button" onclick="downloadDoc('${esc(d.path)}','${esc(d.name)}')">Download</button>${btn}<button class="doc-btn del" type="button" onclick="deleteDoc('${d.id}',this)">Delete</button></div>`;
+      // Delete rules: back office (admins) can always delete. An agent can delete their own
+      // document only while it's still pending — once it's approved, only the four admins can remove it.
+      const canDel = canReview || !a;
+      const delBtn = canDel ? `<button class="doc-btn del" type="button" onclick="deleteDoc('${d.id}',this)">Delete</button>` : `<span class="doc-btn" style="opacity:.4;cursor:not-allowed" title="Approved documents can only be removed by back office">🔒 Locked</span>`;
+      return `<div class="doc-row"><div class="doc-ic">📄</div><div class="doc-meta"><b>${esc(d.name)}</b><span>${d.size?Math.round(d.size/1024)+' KB · ':''}${new Date(d.created_at).toLocaleDateString()} · ${stat}</span></div><button class="doc-btn" type="button" onclick="viewDoc('${esc(d.path)}')">View</button><button class="doc-btn" type="button" onclick="downloadDoc('${esc(d.path)}','${esc(d.name)}')">Download</button>${btn}${delBtn}</div>`;
     }).join('');
   }
   async function approveDoc(docId, btn){
@@ -1954,8 +1958,11 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
         <input type="file" id="dpFile" style="display:none" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt">
         <button class="btn-add" type="button" id="dpPick">+ Upload document</button>
         <div id="dpMsg" style="margin-top:10px"></div></div>`:''}
-      <div class="panel"><h3>Documents</h3><div id="dpList"><div class="loado">Loading…</div></div></div>`;
+      <div class="panel"><h3>Documents</h3>
+        <input type="search" id="dpSearch" placeholder="🔍 Search documents by name…" style="width:100%;margin-bottom:12px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;font:inherit">
+        <div id="dpList"><div class="loado">Loading…</div></div></div>`;
     if(admin){ const pick=$('dpPick'), fin=$('dpFile'); pick.onclick=()=>fin.click(); fin.onchange=()=>{ if(fin.files[0]) uploadPortalDoc(fin.files[0]); fin.value=''; }; }
+    { const s=$('dpSearch'); if(s) s.oninput=()=>filterPortalDocs(s.value); }
     loadPortalDocs();
   }
   async function loadPortalDocs(){
@@ -1966,7 +1973,16 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     if(!files.length){ el.innerHTML=`<div class="empty" style="padding:12px 0">No documents yet.</div>`; return; }
     const admin = profile.tier!=='agent';
     const nice=n=>n.replace(/^\d+-/,'');
-    el.innerHTML=files.map(f=>{ const p=`${companyId}/portal/${f.name}`; const kb=(f.metadata&&f.metadata.size)?Math.round(f.metadata.size/1024)+' KB · ':''; const dt=f.created_at?new Date(f.created_at).toLocaleDateString():''; return `<div class="doc-row"><div class="doc-ic">📄</div><div class="doc-meta"><b>${esc(nice(f.name))}</b><span>${kb}${dt}</span></div><button class="doc-btn" type="button" onclick="viewPortalDoc('${esc(p)}')">View</button>${admin?`<button class="doc-btn del" type="button" onclick="deletePortalDoc('${esc(f.name)}')">Delete</button>`:''}</div>`; }).join('');
+    el.innerHTML=files.map(f=>{ const p=`${companyId}/portal/${f.name}`; const kb=(f.metadata&&f.metadata.size)?Math.round(f.metadata.size/1024)+' KB · ':''; const dt=f.created_at?new Date(f.created_at).toLocaleDateString():''; return `<div class="doc-row" data-docname="${esc(nice(f.name).toLowerCase())}"><div class="doc-ic">📄</div><div class="doc-meta"><b>${esc(nice(f.name))}</b><span>${kb}${dt}</span></div><button class="doc-btn" type="button" onclick="viewPortalDoc('${esc(p)}')">View</button>${admin?`<button class="doc-btn del" type="button" onclick="deletePortalDoc('${esc(f.name)}')">Delete</button>`:''}</div>`; }).join('');
+    const s=$('dpSearch'); if(s && s.value) filterPortalDocs(s.value);
+  }
+  function filterPortalDocs(q){
+    q=(q||'').trim().toLowerCase();
+    const rows=document.querySelectorAll('#dpList .doc-row'); let shown=0;
+    rows.forEach(r=>{ const hit=!q || (r.getAttribute('data-docname')||'').includes(q); r.style.display=hit?'':'none'; if(hit) shown++; });
+    let none=$('dpNoHits');
+    if(!shown && q){ if(!none){ none=document.createElement('div'); none.id='dpNoHits'; none.className='empty'; none.style.padding='12px 0'; $('dpList').appendChild(none); } none.textContent='No documents match “'+q+'”.'; }
+    else if(none){ none.remove(); }
   }
   async function uploadPortalDoc(file){
     const msg=$('dpMsg');
