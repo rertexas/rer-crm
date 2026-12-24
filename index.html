@@ -193,7 +193,7 @@
     </div>
   </aside>
   <main class="main">
-    <div class="topbar"><h2 id="viewTitle">Dashboard</h2><span class="pill" id="tierPill">—</span></div>
+    <div class="topbar"><h2 id="viewTitle">Dashboard</h2><span class="pill" id="tierPill">—</span><button id="feedbackBtn" type="button" title="Send feedback or a suggestion" style="margin-left:auto;background:#fff;border:1.5px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer;font:inherit;font-size:13px;font-weight:600">💬 Feedback</button></div>
     <div id="viewBody"><div class="loado">Loading…</div></div>
   </main>
 </div>
@@ -207,6 +207,38 @@
     <p style="color:#555;font-size:14.5px;line-height:1.55;margin-bottom:20px">Please contact <b>Chana</b> or <b>Lindsay</b> to have your access turned on, then sign in again.</p>
     <p id="pendingWho" style="color:#999;font-size:12.5px;margin-bottom:18px"></p>
     <button id="pendingSignout" type="button" style="background:#161616;color:#fff;border:none;border-radius:8px;padding:10px 20px;cursor:pointer;font:inherit">Sign out</button>
+  </div>
+</div>
+
+<!-- FEEDBACK MODAL -->
+<div id="fbModal" class="modal hidden">
+  <div class="modal-card">
+    <h3>💬 Send feedback</h3>
+    <p style="color:var(--muted);font-size:13px;margin-bottom:10px">Found a bug, or have an idea to make the CRM better? Tell us — it goes straight to the admins.</p>
+    <label>Your feedback or suggestion</label>
+    <textarea id="fbText" rows="5" placeholder="What's working, what's not, or what you'd like added…"></textarea>
+    <div id="fbMsg" style="margin-top:8px"></div>
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" id="fbCancel">Cancel</button>
+      <button class="btn" type="button" id="fbSend">Send feedback</button>
+    </div>
+  </div>
+</div>
+
+<!-- REDACTION MODAL (manual black-box redaction for personal-file images) -->
+<div id="redactModal" class="modal hidden">
+  <div class="modal-card" style="max-width:720px">
+    <h3>🖊️ Black out personal info before uploading</h3>
+    <p style="color:var(--muted);font-size:13px;margin-bottom:8px">This is a personal file. <b>Drag to draw a black box</b> over anything private — Social Security number, date of birth, driver's license, bank account or routing numbers. Boxes are burned into the image before it's uploaded.</p>
+    <div style="overflow:auto;max-height:52vh;border:1px solid var(--line);border-radius:8px;background:#f3f1ea;text-align:center">
+      <canvas id="redactCanvas" style="max-width:100%;cursor:crosshair"></canvas>
+    </div>
+    <div id="redactMsg" style="margin-top:8px;color:var(--muted);font-size:12px"></div>
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" id="redactUndo">Undo last box</button>
+      <button class="btn ghost" type="button" id="redactSkip">Upload without redacting</button>
+      <button class="btn" type="button" id="redactApply">Apply &amp; upload</button>
+    </div>
   </div>
 </div>
 
@@ -290,6 +322,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       {v:'agentfile',t:'Agent File',special:'agentfile'},
       {v:'docportal',t:'Documents',special:'docportal'},
       {v:'backoffice',t:'Back Office',special:'backoffice',boAdmin:true},
+      {v:'suggestions',t:'Suggestions',special:'suggestions',boAdmin:true},
     ]},
   ];
   const ALL = {}; GROUPS.forEach(g=>g.items.forEach(i=>ALL[i.v]=i));
@@ -317,6 +350,66 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     else authMsg('Account created! Ask Chana or Lindsay to approve your access, then sign in.', true);
   };
   $('signoutBtn').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+  // ---- Feedback / suggestions ----
+  if($('feedbackBtn')){
+    $('feedbackBtn').onclick = () => { $('fbText').value=''; $('fbMsg').innerHTML=''; $('fbModal').classList.remove('hidden'); setTimeout(()=>{const t=$('fbText'); if(t) t.focus();},50); };
+    $('fbCancel').onclick = () => $('fbModal').classList.add('hidden');
+    $('fbSend').onclick = async () => {
+      const t = $('fbText').value.trim();
+      if(!t){ $('fbMsg').innerHTML='<div class="msg err">Please type something first.</div>'; return; }
+      $('fbMsg').innerHTML='<div class="loado">Sending…</div>';
+      const { error } = await sb.from('suggestions').insert({ company_id:companyId, user_id:userId, author_name:(profile&&(profile.full_name||profile.email))||'', page:curView||'', message:t, status:'new' });
+      if(error){ $('fbMsg').innerHTML=`<div class="msg err">Couldn't send: ${esc(error.message)}</div>`; return; }
+      $('fbMsg').innerHTML='<div class="msg ok">Thanks — your feedback was sent to the admins.</div>';
+      $('fbText').value='';
+      setTimeout(()=>$('fbModal').classList.add('hidden'), 1300);
+    };
+  }
+  // ---- Personal-file redaction (#38): remind + manual black boxes before upload ----
+  let __rd = null;
+  function redactGate(profileId, file){
+    if(file.type && file.type.indexOf('image/')===0){ openRedactor(profileId, file); return; }
+    if(confirm('This is a personal file.\n\nBefore uploading, make sure you have blacked out any private details — Social Security number, date of birth, driver\u2019s license, and bank account or routing numbers.\n\nFor a PDF, redact it in your PDF app first and flatten it (a highlight or box that can be moved is not enough).\n\nUpload this file now?')) uploadAgentDoc(profileId, file);
+  }
+  function openRedactor(profileId, file){
+    const url=URL.createObjectURL(file);
+    const img=new Image();
+    img.onload=()=>{
+      const cv=$('redactCanvas'); cv.width=img.naturalWidth; cv.height=img.naturalHeight;
+      __rd={profileId, file, img, cv, ctx:cv.getContext('2d'), rects:[], drawing:false, start:null};
+      redrawRedactor();
+      $('redactMsg').textContent='Drag to draw a black box over anything private. Add as many as you need. Nothing uploads until you press Apply & upload.';
+      $('redactModal').classList.remove('hidden');
+      URL.revokeObjectURL(url);
+    };
+    img.onerror=()=>{ URL.revokeObjectURL(url); if(confirm('Could not open this image to black things out. Upload it as-is?')) uploadAgentDoc(profileId, file); };
+    img.src=url;
+  }
+  function redrawRedactor(){ const {ctx,cv,img,rects}=__rd; ctx.drawImage(img,0,0,cv.width,cv.height); ctx.fillStyle='#000'; rects.forEach(r=>ctx.fillRect(r.x,r.y,r.w,r.h)); if(__rd.drawing&&__rd.cur){ const r=__rd.cur; ctx.fillStyle='rgba(0,0,0,.55)'; ctx.fillRect(r.x,r.y,r.w,r.h); } }
+  function rdPos(e){ const cv=__rd.cv, b=cv.getBoundingClientRect(); const t=(e.touches&&e.touches[0])||e; return {x:(t.clientX-b.left)*(cv.width/b.width), y:(t.clientY-b.top)*(cv.height/b.height)}; }
+  function rdNorm(s,p){ return {x:Math.min(s.x,p.x), y:Math.min(s.y,p.y), w:Math.abs(p.x-s.x), h:Math.abs(p.y-s.y)}; }
+  function initRedactor(){
+    const cv=$('redactCanvas'); if(!cv) return;
+    const down=e=>{ if(!__rd) return; e.preventDefault(); __rd.drawing=true; __rd.start=rdPos(e); __rd.cur=null; };
+    const move=e=>{ if(!__rd||!__rd.drawing) return; e.preventDefault(); __rd.cur=rdNorm(__rd.start, rdPos(e)); redrawRedactor(); };
+    const up=e=>{ if(!__rd||!__rd.drawing) return; __rd.drawing=false; if(__rd.cur && __rd.cur.w>3 && __rd.cur.h>3) __rd.rects.push(__rd.cur); __rd.cur=null; redrawRedactor(); };
+    cv.addEventListener('mousedown',down); cv.addEventListener('mousemove',move); window.addEventListener('mouseup',up);
+    cv.addEventListener('touchstart',down,{passive:false}); cv.addEventListener('touchmove',move,{passive:false}); cv.addEventListener('touchend',up);
+    $('redactUndo').onclick=()=>{ if(__rd&&__rd.rects.length){ __rd.rects.pop(); redrawRedactor(); } };
+    $('redactSkip').onclick=()=>{ if(!__rd) return; if(confirm('Upload the original without blacking anything out?')){ const {profileId,file}=__rd; $('redactModal').classList.add('hidden'); __rd=null; uploadAgentDoc(profileId, file); } };
+    $('redactApply').onclick=()=>{
+      if(!__rd) return; const {profileId,file,cv,rects}=__rd;
+      if(!rects.length && !confirm('You haven\u2019t drawn any boxes. Upload as-is?')) return;
+      redrawRedactor();
+      const type = (file.type==='image/png') ? 'image/png' : 'image/jpeg';
+      cv.toBlob(blob=>{
+        if(!blob){ alert('Could not process the image; uploading original.'); $('redactModal').classList.add('hidden'); const p=profileId,f=file; __rd=null; uploadAgentDoc(p,f); return; }
+        const redacted = new File([blob], file.name.replace(/(\.[a-z0-9]+)?$/i, m=>'-redacted'+(m||'.jpg')), { type });
+        $('redactModal').classList.add('hidden'); const p=profileId; __rd=null; uploadAgentDoc(p, redacted);
+      }, type, 0.92);
+    };
+  }
+  initRedactor();
   $('pwChangeBtn').onclick = async () => {
     const p1 = prompt('Enter a new password (at least 6 characters):');
     if(p1===null) return;
@@ -437,6 +530,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       if (m.special === 'commission')return renderCommission(body);
       if (m.special === 'accounting')return renderAccounting(body);
       if (m.special === 'backoffice') return renderBackOffice(body);
+      if (m.special === 'suggestions') return renderSuggestions(body);
       if (m.special === 'stub')      return renderStub(body, m);
       return renderTable(body, m);
     } catch (e) { body.innerHTML = `<div class="msg err">${e.message}</div>`; }
@@ -1928,7 +2022,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     if(canEdit && $('afSave')) $('afSave').onclick=()=>saveAgentFile(profileId);
     const pick=$('afDocPick'), fin=$('afDocFile');
     pick.onclick=()=>fin.click();
-    fin.onchange=()=>{ if(fin.files[0]) uploadAgentDoc(profileId, fin.files[0]); fin.value=''; };
+    fin.onchange=()=>{ const f=fin.files[0]; fin.value=''; if(f) redactGate(profileId, f); };
     loadAgentDocs(profileId);
     if(canEdit && agRow) loadTeamMembers(window.__curTeam);
   }
@@ -2082,6 +2176,33 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
         <p style="color:var(--muted);font-size:12.5px;margin-bottom:10px">Admins and owners have full access. Existing users (before the approval gate) are marked <b>(existing)</b> and always have access. For newer agents, tick <b>core</b> to approve them and <b>CRM</b> to add Leads/Contacts/Marketing/Calendar.</p>
         <div class="tablewrap"><table><thead><tr><th>Name</th><th>Role</th><th>Email</th><th>Access</th><th>Turn access on/off</th></tr></thead><tbody>${rows}</tbody></table></div>
         <div id="boMsg" style="margin-top:8px"></div></div>`;
+  }
+  async function renderSuggestions(body){
+    body.innerHTML = '<div class="loado">Loading feedback…</div>';
+    const { data, error } = await sb.from('suggestions').select('*').order('created_at',{ascending:false});
+    if(error){ body.innerHTML = `<div class="note"><b>One-time setup needed:</b> the <b>suggestions</b> table isn't created yet. (${esc(error.message)})</div>`; return; }
+    const rows = data || [];
+    const open0 = rows.filter(r=>r.status!=='done');
+    const done0 = rows.filter(r=>r.status==='done');
+    const card = r => `<div class="panel" style="padding:14px 16px;margin-bottom:10px${r.status==='done'?';opacity:.65':''}">
+        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <div style="font-weight:600;font-size:13px">${esc(r.author_name||'Someone')} ${r.page?`<span style="color:var(--muted);font-weight:400">· from ${esc(r.page)}</span>`:''}</div>
+          <div style="color:var(--muted);font-size:12px">${r.created_at?new Date(r.created_at).toLocaleString():''}</div>
+        </div>
+        <div style="margin:8px 0;font-size:14px;line-height:1.5;white-space:pre-wrap">${esc(r.message||'')}</div>
+        <div>${r.status==='done'
+          ? `<span class="badge app">Done</span> <button class="doc-btn" type="button" onclick="setSuggestion('${r.id}','new')">Reopen</button>`
+          : `<button class="doc-btn" type="button" onclick="setSuggestion('${r.id}','done')" style="border-color:var(--green);color:var(--green)">Mark done</button>`}</div>
+      </div>`;
+    body.innerHTML = `<div class="note">Feedback and suggestions from everyone at the brokerage. The 💬 Feedback button (top right of every page) is where these come from.</div>
+      <h3 style="margin:14px 0 8px">Open ${open0.length?`<span class="pill">${open0.length}</span>`:''}</h3>
+      ${open0.length?open0.map(card).join(''):'<div class="empty" style="padding:12px 0">No open feedback. 🎉</div>'}
+      ${done0.length?`<h3 style="margin:18px 0 8px;color:var(--muted)">Done (${done0.length})</h3>${done0.map(card).join('')}`:''}`;
+  }
+  async function setSuggestion(id, status){
+    const { error } = await sb.from('suggestions').update({ status }).eq('id', id);
+    if(error){ alert(error.message); return; }
+    renderSuggestions($('viewBody'));
   }
   async function approveUser(id, withCrm){
     const patch = { compliance_access:true }; if(withCrm) patch.marketing_access=true;
