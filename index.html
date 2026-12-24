@@ -223,8 +223,8 @@
 
   const TIERS = {owner:'Owner', main_admin:'Main Admin', admin:'Admin', agent:'Agent'};
   const SING = {leads:'Lead', contacts:'Contact', buyers:'Buyer', sellers:'Seller', properties:'Listing', tasks:'Task', calendar_events:'Event'};
-  const STATUSES = ['Submitted','Under Review','Approved','Needs Attention','Final Approved'];
-  const badgeClass = s => ({'Submitted':'sub','Under Review':'rev','Approved':'app','Needs Attention':'att','Final Approved':'app'}[s]||'sub');
+  const STATUSES = ['In Progress','Submitted','Under Review','Approved','Needs Attention','Final Approved'];
+  const badgeClass = s => ({'In Progress':'sub','Submitted':'sub','Under Review':'rev','Approved':'app','Needs Attention':'att','Final Approved':'app'}[s]||'sub');
   // Final-approval / CDA sign-off: Brian Savage double-checks the CDA figures; Thomas, Chana or Lindsay may approve if Brian is unavailable.
   const FINAL_APPROVERS = ['realestateranch@aol.com','chanacastle@yahoo.com','l.childress432@gmail.com','cowboys_year@yahoo.com'];
   function canFinalApprove(){ return ['owner','main_admin'].includes(profile && profile.tier) || (profile && FINAL_APPROVERS.includes(String(profile.email||'').toLowerCase())); }
@@ -820,7 +820,18 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       </div>
       <div style="color:var(--muted);font-size:12px;margin-bottom:8px">Check <b>both</b> if you're acting as <b>Intermediary</b> — you'll fill out both the listing and the buyer checklists.</div>
       <label>Deal / property name *</label>
-      <input id="f_deal" type="text" placeholder="e.g. 320ac Monahans Ranch — Carter">`;
+      <input id="f_deal" type="text" placeholder="e.g. 320ac Monahans Ranch — Carter">
+      <label style="margin-top:12px">Property address</label>
+      <input id="f_addr" type="text" placeholder="Street, City, TX ZIP">
+      <label style="margin-top:12px">Expected closing date</label>
+      <input id="f_close" type="date">
+      <div style="border-top:1px solid var(--line);margin:14px 0 4px;padding-top:10px;font-weight:700;font-size:13px;color:var(--muted)">Client (optional — fill in what you have)</div>
+      <label>Client name</label>
+      <input id="f_cname" type="text" placeholder="Buyer or seller name">
+      <div style="display:flex;gap:10px">
+        <div style="flex:1"><label>Client email</label><input id="f_cemail" type="email" placeholder="name@email.com"></div>
+        <div style="flex:1"><label>Client phone</label><input id="f_cphone" type="tel" placeholder="(555) 555-5555"></div>
+      </div>`;
     $('saveBtn').onclick = saveTxn;
   }
   async function saveTxn(){
@@ -832,8 +843,10 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     let useAgent = agentId;
     if(profile.tier!=='agent' && $('f_txn_agent')){ useAgent = $('f_txn_agent').value; if(!useAgent){ $('modalMsg').innerHTML = `<div class="msg err">Pick which agent this transaction is for.</div>`; return; } }
     const rep = (repSeller&&repBuyer)?'both':(repSeller?'seller':'buyer');
+    const gv = id => { const el=$(id); return el ? el.value.trim() : ''; };
+    const meta = { address:gv('f_addr'), closing:gv('f_close'), clientName:gv('f_cname'), clientEmail:gv('f_cemail'), clientPhone:gv('f_cphone') };
     $('modalMsg').innerHTML = '<div class="loado">Creating…</div>';
-    const { data, error } = await sb.from('compliance_files').insert({ company_id:companyId, agent_id:useAgent, type, deal, status:'Submitted', items:{__rep:rep} }).select('id').single();
+    const { data, error } = await sb.from('compliance_files').insert({ company_id:companyId, agent_id:useAgent, type, deal, status:'In Progress', items:{__rep:rep, __meta:meta} }).select('id').single();
     if(error){ $('modalMsg').innerHTML = `<div class="msg err">${error.message}</div>`; return; }
     closeModal();
     openComplianceFile(data.id);
@@ -890,6 +903,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     let phasesHtml = '';
     const __ph = items.__ph || {};
     const __activeSecs = __sections.filter(s=>s.forms.length && !__grayed(s));
+    window.__cfActiveSecs = __activeSecs.map(s=>s.name).filter(n=>n);
     __sections.forEach(sec => {
       if(!sec.forms.length) return;
       const gray = __grayed(sec);
@@ -941,7 +955,9 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       phasesHtml += oh;
     }
     const statusOpts = STATUSES.map(s=>`<option ${s===(f.status||'Submitted')?'selected':''}>${s}</option>`).join('');
-    const d0 = items.__details || {}; const c0 = items.__commission || {};
+    const __m = items.__meta || {};
+    const d0 = Object.assign({ client:__m.clientName||'', address:__m.address||'', end:__m.closing||'', cemail:__m.clientEmail||'', cphone:__m.clientPhone||'' }, items.__details || {});
+    const c0 = Object.assign({ close:__m.closing||'' }, items.__commission || {});
     const __dealKind = /commercial lease/i.test(f.type) ? 'commlease' : (/lease/i.test(f.type) ? 'reslease' : 'sale');
     const __priceLabel = __dealKind==='commlease' ? 'Total Lease Amount ($)' : (__dealKind==='reslease' ? 'Monthly Rent ($)' : 'Total Sales Price ($)');
     const __sideDefault = d0.side || ({seller:'Listing',buyer:'Buyer',both:'Both — Intermediary'}[__rep]) || '';
@@ -951,6 +967,8 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
           <div><label>Side</label><select id="td_side">${__sideOpts}</select></div>
           <div><label>Client name(s)</label><input id="td_client" value="${esc(d0.client||'')}" placeholder="every client / tenant"></div>
+          <div><label>Client email</label><input id="td_cemail" type="email" value="${esc(d0.cemail||'')}" placeholder="name@email.com"></div>
+          <div><label>Client phone</label><input id="td_cphone" type="tel" value="${esc(d0.cphone||'')}" placeholder="(555) 555-5555"></div>
           <div style="grid-column:1/3"><label>Property address (with city &amp; zip)</label><input id="td_address" value="${esc(d0.address||'')}"></div>
           <div><label>Start date / closing or lease start</label><input id="td_start" type="date" value="${esc(d0.start||'')}"></div>
           <div><label>End date</label><input id="td_end" type="date" value="${esc(d0.end||'')}"></div>
@@ -1089,18 +1107,15 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   async function approveDoc(docId, btn){
     if(!window.__cf) return;
     const nm = (profile && (profile.full_name||profile.email)) || 'back office';
-    window.__cf.items.__docApprovals = window.__cf.items.__docApprovals || {};
-    window.__cf.items.__docApprovals[docId] = { by: nm, at: new Date().toISOString().slice(0,10) };
     if(btn) btn.disabled = true;
-    const { error } = await sb.from('compliance_files').update({ items: window.__cf.items }).eq('id', window.__cf.id);
+    const { error } = await cfPatch(window.__cf.id, items=>{ items.__docApprovals = items.__docApprovals || {}; items.__docApprovals[docId] = { by: nm, at: new Date().toISOString().slice(0,10) }; });
     if(error){ alert(error.message); if(btn) btn.disabled=false; return; }
     loadDocs(window.__cf.id);
   }
   async function unapproveDoc(docId, btn){
-    if(!window.__cf || !(window.__cf.items.__docApprovals)) return loadDocs(window.__cf && window.__cf.id);
-    delete window.__cf.items.__docApprovals[docId];
+    if(!window.__cf) return loadDocs(window.__cf && window.__cf.id);
     if(btn) btn.disabled = true;
-    const { error } = await sb.from('compliance_files').update({ items: window.__cf.items }).eq('id', window.__cf.id);
+    const { error } = await cfPatch(window.__cf.id, items=>{ if(items.__docApprovals) delete items.__docApprovals[docId]; });
     if(error){ alert(error.message); if(btn) btn.disabled=false; return; }
     loadDocs(window.__cf.id);
   }
@@ -1160,8 +1175,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const { data: ins, error: insErr } = await sb.from('documents').insert({ company_id: companyId, compliance_file_id: cfId, name: file.name, path, size: file.size, mime: file.type }).select('id').single();
     if(insErr){ if(msg) msg.innerHTML = `<div class="msg err">${insErr.message}</div>`; else alert(insErr.message); return; }
     if(slotKey && window.__cf){
-      const it=window.__cf.items; it.__slot=it.__slot||{}; (it.__slot[slotKey]=it.__slot[slotKey]||[]).push({ id: ins?ins.id:null, name: file.name, path }); it[slotKey]=true;
-      await sb.from('compliance_files').update({ items: it }).eq('id', cfId);
+      await cfPatch(cfId, it=>{ it.__slot=it.__slot||{}; (it.__slot[slotKey]=it.__slot[slotKey]||[]).push({ id: ins?ins.id:null, name: file.name, path }); it[slotKey]=true; });
       openComplianceFile(cfId); return;
     }
     if(msg) msg.innerHTML = `<div class="msg ok">Uploaded ${esc(file.name)}.</div>`;
@@ -1188,19 +1202,11 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   async function addExtraDoc(id){
     const el = $('cfExtraName'); if(!el) return;
     const nm = (el.value||'').trim(); if(!nm) return;
-    const items = window.__cf.items || {};
-    const ex = Array.isArray(items.__extra) ? items.__extra : [];
-    if(!ex.includes(nm)) ex.push(nm);
-    items.__extra = ex; window.__cf.items = items;
-    await sb.from('compliance_files').update({ items }).eq('id', id);
+    await cfPatch(id, items=>{ const ex = Array.isArray(items.__extra) ? items.__extra : []; if(!ex.includes(nm)) ex.push(nm); items.__extra = ex; });
     openComplianceFile(id);
   }
   async function removeExtraDoc(id, nm){
-    const items = window.__cf.items || {};
-    items.__extra = (Array.isArray(items.__extra)?items.__extra:[]).filter(x=>x!==nm);
-    delete items['Other :: '+nm];
-    window.__cf.items = items;
-    await sb.from('compliance_files').update({ items }).eq('id', id);
+    await cfPatch(id, items=>{ items.__extra = (Array.isArray(items.__extra)?items.__extra:[]).filter(x=>x!==nm); delete items['Other :: '+nm]; });
     openComplianceFile(id);
   }
   function cdaCompute(c){
@@ -1287,79 +1293,88 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   }
   async function overrideComplete(id){
     if(!confirm('Override: mark this file\'s full checklist complete and set status to Approved?\n\nUse when the paperwork is handled outside the system. Allowed for Lindsay, Thomas, Chana and Brian.')) return;
-    const items = window.__cf.items || {};
-    (window.__cfForms||[]).forEach(k=>{ items[k]=true; });
-    items.__override = { by:(profile&&(profile.full_name||profile.email))||'back office', at:new Date().toISOString().slice(0,10) };
-    window.__cf.items = items;
-    const { error } = await sb.from('compliance_files').update({ items, status:'Approved', reviewer_id:userId }).eq('id', id);
+    const { error } = await cfPatch(id, items=>{ (window.__cfForms||[]).forEach(k=>{ items[k]=true; }); items.__override = { by:(profile&&(profile.full_name||profile.email))||'back office', at:new Date().toISOString().slice(0,10) }; return { status:'Approved', reviewer_id:userId }; });
     if(error){ alert(error.message); return; }
     openComplianceFile(id);
   }
   async function finalApprove(id){
+    // Guard: don't let final approval / CDA go out with nothing approved or a blank commission.
+    const it0 = window.__cf.items || {};
+    const c0 = it0.__commission || {};
+    const miss = [];
+    if(!(c0.sales>0 || c0.flat>0)) miss.push('• the commission is blank — open "Details & commission" and enter the sales price (and rate) or a flat fee');
+    const secs = window.__cfActiveSecs || [];
+    const unappr = secs.filter(nm => !((it0.__ph||{})[nm]||{}).app);
+    if(secs.length && unappr.length) miss.push('• these phases are not approved yet: ' + unappr.join(', '));
+    else if(!secs.length){ // fall back: at least one checklist item approved as a slot doc, else warn
+      const anyDoc = it0.__docApprovals && Object.keys(it0.__docApprovals).length;
+      if(!anyDoc) miss.push('• nothing has been approved on this file yet');
+    }
+    if(miss.length){
+      alert('Hold on — this file isn\'t ready for final approval and a CDA:\n\n'+miss.join('\n')+'\n\nFix these first, then give final approval.');
+      return;
+    }
     if(!confirm('Give FINAL approval? This clears the file for payment and generates the CDA.\n\nBrian Savage double-checks the figures; Thomas, Chana or Lindsay may approve if Brian is unavailable.')) return;
     const w=window.open('', '_blank');
-    const items=window.__cf.items||{};
-    items.__final={ by:(profile&&(profile.full_name||profile.email))||'back office', at:new Date().toISOString().slice(0,10) };
-    window.__cf.items=items;
-    const { error }=await sb.from('compliance_files').update({ items, status:'Final Approved', reviewer_id:userId }).eq('id',id);
+    const { error }=await cfPatch(id, items=>{ items.__final={ by:(profile&&(profile.full_name||profile.email))||'back office', at:new Date().toISOString().slice(0,10) }; return { status:'Final Approved', reviewer_id:userId }; });
     if(error){ if(w) try{w.close()}catch(e){}; alert(error.message); return; }
     await generateCDA(id, w);
     openComplianceFile(id);
   }
+  // Concurrency-safe patch: re-read the latest items from the DB, apply only this
+  // action's change, then write back — so two people editing the same file at once
+  // don't erase each other's work. mutate(items,status) may return extra column updates.
+  async function cfPatch(id, mutate, baseExtra){
+    const { data, error } = await sb.from('compliance_files').select('items,status').eq('id',id).single();
+    if(error) return { error };
+    const items = data.items || {};
+    const extra = mutate(items, data.status) || {};
+    if(window.__cf && window.__cf.id===id) window.__cf.items = items;
+    return await sb.from('compliance_files').update(Object.assign({ items }, baseExtra||{}, extra)).eq('id', id);
+  }
   async function onCheck(e){
     const fn = e.target.getAttribute('data-key') || e.target.getAttribute('data-form');
-    window.__cf.items[fn] = e.target.checked;
-    e.target.closest('.cl-item').classList.toggle('done', e.target.checked);
-    await sb.from('compliance_files').update({ items: window.__cf.items }).eq('id', window.__cf.id);
+    const val = e.target.checked;
+    e.target.closest('.cl-item').classList.toggle('done', val);
+    const { error } = await cfPatch(window.__cf.id, items=>{ items[fn]=val; });
+    if(error) alert(error.message);
   }
   const _who = () => (profile && (profile.full_name||profile.email)) || 'back office';
   const _today = () => new Date().toISOString().slice(0,10);
   async function submitPhase(id, name){
-    const it=window.__cf.items; it.__ph=it.__ph||{}; it.__ph[name]=it.__ph[name]||{};
-    it.__ph[name].sub={by:_who(),at:_today()}; delete it.__ph[name].rej;
-    const { error } = await sb.from('compliance_files').update({ items: it }).eq('id', id);
+    // Agent re-submitting a sent-back phase clears "Needs Attention" so back office sees it's ready again.
+    const { error } = await cfPatch(id,(it,status)=>{ it.__ph=it.__ph||{}; it.__ph[name]=it.__ph[name]||{}; it.__ph[name].sub={by:_who(),at:_today()}; delete it.__ph[name].rej; if(status==='Needs Attention'||status==='In Progress') return {status:'Under Review'}; });
     if(error){ alert(error.message); return; } openComplianceFile(id);
   }
   async function approvePhase(id, name){
-    const it=window.__cf.items; it.__ph=it.__ph||{}; it.__ph[name]=it.__ph[name]||{};
-    it.__ph[name].app={by:_who(),at:_today()};
-    // if this was the last active phase and a closing phase, note commission can be released
-    const last = /closing|phase 3/i.test(name);
-    const patch = { items: it }; if(last) patch.status='Approved';
-    const { error } = await sb.from('compliance_files').update(patch).eq('id', id);
+    // Mark this phase approved. If every active phase on the file is now approved
+    // (covers a listing-only file whose single phase isn't named "closing"), set the file to Approved.
+    const { error } = await cfPatch(id,(it)=>{ it.__ph=it.__ph||{}; it.__ph[name]=it.__ph[name]||{}; it.__ph[name].app={by:_who(),at:_today()}; const secs=window.__cfActiveSecs||[]; const allApp=secs.length>0 && secs.every(nm=>((it.__ph||{})[nm]||{}).app); if(allApp) return {status:'Approved'}; });
     if(error){ alert(error.message); return; } openComplianceFile(id);
   }
   async function rejectPhase(id, name){
     const note=prompt('What needs to be fixed before this phase is approved? (sent back to the agent)');
     if(note===null) return;
-    const it=window.__cf.items; it.__ph=it.__ph||{}; it.__ph[name]=it.__ph[name]||{};
-    it.__ph[name].rej={by:_who(),at:_today(),note}; delete it.__ph[name].sub; delete it.__ph[name].app;
-    const { error } = await sb.from('compliance_files').update({ items: it, status:'Needs Attention' }).eq('id', id);
+    const { error } = await cfPatch(id,(it)=>{ it.__ph=it.__ph||{}; it.__ph[name]=it.__ph[name]||{}; it.__ph[name].rej={by:_who(),at:_today(),note}; delete it.__ph[name].sub; delete it.__ph[name].app; return {status:'Needs Attention'}; });
     if(error){ alert(error.message); return; } openComplianceFile(id);
   }
   async function toggleApplies(id, key, val){
-    const it=window.__cf.items; it.__applies=it.__applies||{};
-    if(val) it.__applies[key]=true; else delete it.__applies[key];
-    const { error }=await sb.from('compliance_files').update({ items: it }).eq('id', id);
+    const { error }=await cfPatch(id,(it)=>{ it.__applies=it.__applies||{}; if(val) it.__applies[key]=true; else delete it.__applies[key]; });
     if(error){ alert(error.message); return; } openComplianceFile(id);
   }
   async function approveSlotDoc(id, docId){
-    const it=window.__cf.items; it.__docApprovals=it.__docApprovals||{}; it.__docApprovals[docId]={by:_who(),at:_today()};
-    const { error }=await sb.from('compliance_files').update({ items: it }).eq('id', id);
+    const { error }=await cfPatch(id,(it)=>{ it.__docApprovals=it.__docApprovals||{}; it.__docApprovals[docId]={by:_who(),at:_today()}; });
     if(error){ alert(error.message); return; } openComplianceFile(id);
   }
   async function unapproveSlotDoc(id, docId){
-    const it=window.__cf.items; if(it.__docApprovals) delete it.__docApprovals[docId];
-    const { error }=await sb.from('compliance_files').update({ items: it }).eq('id', id);
+    const { error }=await cfPatch(id,(it)=>{ if(it.__docApprovals) delete it.__docApprovals[docId]; });
     if(error){ alert(error.message); return; } openComplianceFile(id);
   }
   async function removeSlotDoc(id, key, idx){
-    const it=window.__cf.items; const arr=(it.__slot&&it.__slot[key])||[]; const d=arr[idx]; if(!d) return;
+    const it0=window.__cf.items; const arr0=(it0.__slot&&it0.__slot[key])||[]; const d=arr0[idx]; if(!d) return;
     if(!confirm('Remove "'+d.name+'" from this slot? This deletes the uploaded file.')) return;
     try{ if(d.path) await sb.storage.from('documents').remove([d.path]); if(d.id) await sb.from('documents').delete().eq('id',d.id); }catch(e){}
-    if(it.__docApprovals) delete it.__docApprovals[d.id];
-    arr.splice(idx,1); if(!arr.length){ delete it.__slot[key]; it[key]=false; }
-    const { error }=await sb.from('compliance_files').update({ items: it }).eq('id', id);
+    const { error }=await cfPatch(id, it=>{ const arr=(it.__slot&&it.__slot[key])||[]; const i=arr.findIndex(x=>(d.id&&x.id===d.id)||(x.path===d.path)); const ri=i>=0?i:idx; if(it.__docApprovals&&d.id) delete it.__docApprovals[d.id]; arr.splice(ri,1); if(!arr.length){ if(it.__slot) delete it.__slot[key]; it[key]=false; } });
     if(error){ alert(error.message); return; } openComplianceFile(id);
   }
   async function saveReview(id){
@@ -1434,11 +1449,11 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const val=i2=>($(i2)||{}).value||'';
     const numv=i2=>{ const v=parseFloat(($(i2)||{}).value); return isNaN(v)?null:v; };
     if(!window.__cf) window.__cf={id,items:{}};
-    window.__cf.items.__details={ client:val('td_client'), address:val('td_address'), start:val('td_start'), end:val('td_end') };
+    const _details={ client:val('td_client'), address:val('td_address'), start:val('td_start'), end:val('td_end'), cemail:val('td_cemail'), cphone:val('td_cphone') };
     const _team=(window.__team||[]).filter(m=>m&&m.agentId).map(m=>({agentId:m.agentId, pct:(parseFloat(m.pct)||0)}));
-    window.__cf.items.__commission={ close:val('cm_close'), sales:numv('cm_sales'), rate:numv('cm_rate'), refRate:numv('cm_refRate'), refBy:val('cm_refBy'), refTo:val('cm_refTo'), split:numv('cm_split'), flat:numv('cm_flat'), team:_team };
+    const _comm={ close:val('cm_close'), sales:numv('cm_sales'), rate:numv('cm_rate'), refRate:numv('cm_refRate'), refBy:val('cm_refBy'), refTo:val('cm_refTo'), split:numv('cm_split'), flat:numv('cm_flat'), team:_team };
     $('cmMsg').innerHTML='<div class="loado">Saving…</div>';
-    const { error } = await sb.from('compliance_files').update({ items: window.__cf.items }).eq('id', id);
+    const { error } = await cfPatch(id, items=>{ items.__details=_details; items.__commission=_comm; });
     $('cmMsg').innerHTML = error ? `<div class="msg err">${error.message}</div>` : `<div class="msg ok">Saved details & commission.</div>`;
   }
 
