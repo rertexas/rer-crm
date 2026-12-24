@@ -84,8 +84,8 @@
   .modal-card h3{font-size:18px;margin-bottom:4px;flex:none}
   #modalBody{overflow:auto;min-height:0;flex:0 1 auto}
   .modal-actions{display:flex;gap:10px;margin-top:18px;flex:none}
-  .modal-actions .btn{margin-top:0;flex:1}
-  .modal-actions .btn.ghost{flex:0 0 auto;border:1px solid var(--line)}
+  .modal-actions .btn{margin-top:0;flex:1;width:auto}
+  .modal-actions .btn.ghost{flex:1;width:auto;border:1px solid var(--line)}
   /* compliance checklist */
   .cl-phase{margin-bottom:10px}
   .cl-phase h4{font-family:'Zilla Slab';font-size:14px;margin:0 0 6px;padding:6px 10px;background:var(--ink);color:#fff;border-radius:8px}
@@ -377,6 +377,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     window.__complFilterAgent = (arguments[1] && arguments[1].agent) || null;
     if(v!=='compliance') window.__naPopped = false;
     $('viewTitle').textContent = m.t;
+    { const _mn=document.querySelector('.main'); if(_mn) _mn.scrollTop=0; }
     const body = $('viewBody'); body.innerHTML = '<div class="loado">Loading…</div>';
     try {
       if (m.special === 'dashboard') return renderDashboard(body);
@@ -683,6 +684,29 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
 
   // ---- COMPLIANCE / TRANSACTIONS ----
   function viewAgentTxns(agentId){ renderView('compliance', {agent: agentId}); }
+  // Shared checklist-forms builder so the list count matches the open file exactly.
+  function __cfKeyFor(sec,fn){ return sec?(sec+' :: '+fn):fn; }
+  function __cfFlat(rf){ return Array.isArray(rf)?rf:(rf?[].concat(...Object.values(rf)):[]); }
+  function __cfIsEmail(fn){ return /include all emails|emails, texts, and correspondence/i.test(fn); }
+  function __cfIsCond(fn){ return /\(if applicable/i.test(fn); }
+  function buildCfForms(f, ttByName){
+    const items=f.items||{}; const rep=items.__rep||null;
+    const applies=(k,fn)=>!__cfIsCond(fn)||!!(items.__applies&&items.__applies[k]);
+    let sections;
+    if(rep){
+      const base=f.type;
+      const pick=suf=>{ const rf=ttByName[base+' — '+suf]; return rf?__cfFlat(rf):[]; };
+      const L=pick('Listing'), C=pick('Closing'); sections=[];
+      if(L.length) sections.push({name:'Listing',side:'seller',forms:L});
+      if(C.length) sections.push({name:'Buyer / Closing',side:'buyer',forms:C});
+      if(!sections.length){ const rf=ttByName[f.type]||[]; sections=Array.isArray(rf)?[{name:'',forms:rf}]:Object.keys(rf).map(k=>({name:k,forms:rf[k]||[]})); }
+    } else { const rf=ttByName[f.type]||[]; sections=Array.isArray(rf)?[{name:'',forms:rf}]:Object.keys(rf).map(k=>({name:k,forms:rf[k]||[]})); }
+    const grayed=sec=>!!(rep&&((rep==='buyer'&&sec.side==='seller')||(rep==='seller'&&sec.side==='buyer')));
+    const forms=[];
+    sections.forEach(s=>{ if(grayed(s))return; s.forms.forEach(fn=>{ const k=__cfKeyFor(s.name,fn); if(!__cfIsEmail(fn)&&applies(k,fn)) forms.push(k); }); });
+    (Array.isArray(items.__extra)?items.__extra:[]).forEach(nm=>forms.push(__cfKeyFor('Other',nm)));
+    return forms;
+  }
   async function renderCompliance(body) {
     const af = window.__complFilterAgent || null;
     let qb = sb.from('compliance_files').select('*');
@@ -691,15 +715,16 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     let afName='';
     if(af){ try{ const {data:ag}=await sb.from('agents').select('name').eq('id',af).maybeSingle(); afName=ag&&ag.name?ag.name:''; }catch(e){} }
     const types = await count('transaction_types');
+    let __ttAll={}; try{ const {data:tts}=await sb.from('transaction_types').select('name,required_forms'); (tts||[]).forEach(t=>{ __ttAll[t.name]=t.required_forms; }); }catch(e){}
     let list;
     if (error) list = `<div class="msg err">${error.message}</div>`;
     else if (!data || !data.length) list = `<div class="empty">No transactions yet. Click <b>+ New Transaction</b> to open one and load its TXR/TREC checklist.</div>`;
     else {
       const rows = data.map(r => {
         const items = r.items || {};
-        const formItems = Object.entries(items).filter(([k])=>!k.startsWith('__'));
-        const done = formItems.filter(([,v])=>v).length;
-        const total = formItems.length;
+        const forms = buildCfForms(r, __ttAll);
+        const done = forms.filter(k=>items[k]).length;
+        const total = forms.length;
         const pct = total ? Math.round(done/total*100) : 0;
         return `<tr class="clickable" onclick="openComplianceFile('${r.id}')"><td>${esc(r.deal||'—')}</td><td>${esc(r.type||'—')}</td><td><span class="badge ${badgeClass(r.status)}">${esc(r.status||'Submitted')}</span></td><td>${total?done+'/'+total+' ('+pct+'%)':'—'}</td></tr>`;
       }).join('');
@@ -815,7 +840,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   }
 
   async function openComplianceFile(id){
-    const body = $('viewBody'); $('viewTitle').textContent = 'Transaction'; body.innerHTML = '<div class="loado">Loading…</div>';
+    const body = $('viewBody'); $('viewTitle').textContent = 'Transaction'; { const _mn=document.querySelector('.main'); if(_mn) _mn.scrollTop=0; } body.innerHTML = '<div class="loado">Loading…</div>';
     const { data: f, error } = await sb.from('compliance_files').select('*').eq('id', id).single();
     if(error){ body.innerHTML = `<div class="msg err">${error.message}</div>`; return; }
     const items = f.items || {};
@@ -2003,7 +2028,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
 
   // ===== Listing detail + documents =====
   async function openListing(id){
-    const body=$('viewBody'); $('viewTitle').textContent='Listing'; body.innerHTML='<div class="loado">Loading…</div>';
+    const body=$('viewBody'); $('viewTitle').textContent='Listing'; { const _mn=document.querySelector('.main'); if(_mn) _mn.scrollTop=0; } body.innerHTML='<div class="loado">Loading…</div>';
     const { data:p, error } = await sb.from('properties').select('*').eq('id',id).single();
     if(error){ body.innerHTML=`<div class="msg err">${error.message}</div>`; return; }
     const row=(l,v)=>(v===null||v===undefined||v==='')?'':`<div><b>${l}</b>${esc(String(v))}</div>`;
