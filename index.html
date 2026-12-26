@@ -482,7 +482,9 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   }
   // Date the approval gate went live. Accounts created before this are grandfathered (already in use).
   const ACCESS_GATE_SINCE = new Date('2026-12-24T21:30:00Z');
-  function isGrandfathered(){ if(!profile) return false; if(!profile.created_at) return true; /* legacy account with no profile row → existing user */ return new Date(profile.created_at) < ACCESS_GATE_SINCE; }
+  // Grandfather existing users by signup date. A missing/blank created_at is NOT treated as
+  // existing — it's gated — so no account can slip in without one (verified: every account has a date).
+  function isGrandfathered(){ if(!profile || !profile.created_at) return false; const t=new Date(profile.created_at).getTime(); return !isNaN(t) && t < ACCESS_GATE_SINCE.getTime(); }
   function isApproved(){
     if(!profile) return false;
     if(profile.tier && profile.tier !== 'agent') return true;      // admins/owner always
@@ -514,7 +516,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     window.__complFilterAgent = (arguments[1] && arguments[1].agent) || null;
     if(v!=='compliance') window.__naPopped = false;
     $('viewTitle').textContent = m.t;
-    { const _mn=document.querySelector('.main'); if(_mn) _mn.scrollTop=0; }
+    { const _mn=document.querySelector('.main'); if(_mn) _mn.scrollTop=0; try{ window.scrollTo(0,0); document.documentElement.scrollTop=0; document.body.scrollTop=0; }catch(e){} }
     const body = $('viewBody'); body.innerHTML = '<div class="loado">Loading…</div>';
     try {
       if (m.special === 'dashboard') return renderDashboard(body);
@@ -992,7 +994,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   }
 
   async function openComplianceFile(id){
-    const body = $('viewBody'); $('viewTitle').textContent = 'Transaction'; { const _mn=document.querySelector('.main'); if(_mn) _mn.scrollTop=0; } body.innerHTML = '<div class="loado">Loading…</div>';
+    const body = $('viewBody'); $('viewTitle').textContent = 'Transaction'; { const _mn=document.querySelector('.main'); if(_mn) _mn.scrollTop=0; try{ window.scrollTo(0,0); document.documentElement.scrollTop=0; document.body.scrollTop=0; }catch(e){} } body.innerHTML = '<div class="loado">Loading…</div>';
     const { data: f, error } = await sb.from('compliance_files').select('*').eq('id', id).single();
     if(error){ body.innerHTML = `<div class="msg err">${error.message}</div>`; return; }
     const items = f.items || {};
@@ -1446,12 +1448,15 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const c0 = it0.__commission || {};
     const miss = [];
     if(!(c0.sales>0 || c0.flat>0)) miss.push('• the commission is blank — open "Details & commission" and enter the sales price (and rate) or a flat fee');
-    const secs = window.__cfActiveSecs || [];
-    const unappr = secs.filter(nm => !((it0.__ph||{})[nm]||{}).app);
-    if(secs.length && unappr.length) miss.push('• these phases are not approved yet: ' + unappr.join(', '));
-    else if(!secs.length){ // fall back: at least one checklist item approved as a slot doc, else warn
-      const anyDoc = it0.__docApprovals && Object.keys(it0.__docApprovals).length;
-      if(!anyDoc) miss.push('• nothing has been approved on this file yet');
+    // An admin Override force-completes the checklist, so it counts as approved — skip the phase/doc approval check.
+    if(!it0.__override){
+      const secs = window.__cfActiveSecs || [];
+      const unappr = secs.filter(nm => !((it0.__ph||{})[nm]||{}).app);
+      if(secs.length && unappr.length) miss.push('• these phases are not approved yet: ' + unappr.join(', '));
+      else if(!secs.length){ // fall back: at least one checklist item approved as a slot doc, else warn
+        const anyDoc = it0.__docApprovals && Object.keys(it0.__docApprovals).length;
+        if(!anyDoc) miss.push('• nothing has been approved on this file yet');
+      }
     }
     if(miss.length){
       alert('Hold on — this file isn\'t ready for final approval and a CDA:\n\n'+miss.join('\n')+'\n\nFix these first, then give final approval.');
@@ -2280,7 +2285,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
 
   // ===== Listing detail + documents =====
   async function openListing(id){
-    const body=$('viewBody'); $('viewTitle').textContent='Listing'; { const _mn=document.querySelector('.main'); if(_mn) _mn.scrollTop=0; } body.innerHTML='<div class="loado">Loading…</div>';
+    const body=$('viewBody'); $('viewTitle').textContent='Listing'; { const _mn=document.querySelector('.main'); if(_mn) _mn.scrollTop=0; try{ window.scrollTo(0,0); document.documentElement.scrollTop=0; document.body.scrollTop=0; }catch(e){} } body.innerHTML='<div class="loado">Loading…</div>';
     const { data:p, error } = await sb.from('properties').select('*').eq('id',id).single();
     if(error){ body.innerHTML=`<div class="msg err">${error.message}</div>`; return; }
     const row=(l,v)=>(v===null||v===undefined||v==='')?'':`<div><b>${l}</b>${esc(String(v))}</div>`;
