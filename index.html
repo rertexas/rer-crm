@@ -260,6 +260,18 @@
   const SUPABASE_URL = 'https://rdhgowaockdfpyrzrrpj.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_LUoABxqpg2OJu69QQftVXQ_gLJR_ecw';
   const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  const APP_VERSION = '20261227a';
+  (async function checkForUpdate(){
+    try{
+      if(sessionStorage.getItem('rer_autoreloaded')) return;
+      const txt = await fetch('index.html?_='+Date.now(), {cache:'no-store'}).then(r=>r.text());
+      const m = txt.match(/const APP_VERSION\s*=\s*'([^']+)'/);
+      if(m && m[1] > APP_VERSION){
+        sessionStorage.setItem('rer_autoreloaded','1');
+        location.replace(location.pathname + '?v=' + encodeURIComponent(m[1]));
+      }
+    }catch(e){}
+  })();
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   const authMsg = (t, ok) => { $('authMsg').innerHTML = t ? `<div class="msg ${ok?'ok':'err'}">${t}</div>` : ''; };
