@@ -288,7 +288,7 @@
   const SUPABASE_URL = 'https://rdhgowaockdfpyrzrrpj.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_LUoABxqpg2OJu69QQftVXQ_gLJR_ecw';
   const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  const APP_VERSION = '20261230h';
+  const APP_VERSION = '20261230i';
   (async function checkForUpdate(){
     try{
       if(sessionStorage.getItem('rer_autoreloaded')) return;
@@ -2303,7 +2303,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
 
   // ===== Vendors (preferred vendor directory, by region + area served) =====
   const VENDOR_CATS = ['Title / escrow','Inspectors','Surveyors','Lenders','Contractors','Photographers','Insurance','Other'];
-  const VENDOR_REGIONS = ['Permian Basin / West Texas','Austin / Hill Country'];
+  const VENDOR_REGIONS = ['West Texas','Permian Basin','Panhandle','North Texas','East Texas','Central Texas','Hill Country','South Texas','Gulf Coast','Statewide'];
   async function renderVendors(body){
     const admin = profile.tier!=='agent';
     body.innerHTML = `
@@ -2312,7 +2312,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       <div class="panel">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
           <input type="search" id="vnSearch" placeholder="🔍 Search vendors…" style="flex:1;min-width:180px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;font:inherit">
-          <select id="vnRegion" style="min-width:150px"><option value="">All regions</option>${VENDOR_REGIONS.map(r=>`<option value="${esc(r)}">${esc(r)}</option>`).join('')}</select>
+          <select id="vnRegion" style="min-width:150px"><option value="">All areas</option>${VENDOR_REGIONS.map(r=>`<option value="${esc(r)}">${esc(r)}</option>`).join('')}</select>
           <select id="vnCat" style="min-width:150px"><option value="">All categories</option>${VENDOR_CATS.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select>
         </div>
         <div id="vnList"><div class="loado">Loading…</div></div>
@@ -2362,7 +2362,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
         <div><label>Company / vendor name *</label><input id="vf_name" value="${esc(v.name||'')}"></div>
         <div><label>Contact person</label><input id="vf_contact" value="${esc(v.contact_name||'')}"></div>
         <div><label>Category</label><select id="vf_cat"><option value="">—</option>${sel(v.category,VENDOR_CATS)}</select></div>
-        <div><label>Region</label><select id="vf_region"><option value="">—</option>${sel(v.region,VENDOR_REGIONS)}</select></div>
+        <div><label>Area of Texas</label><select id="vf_region"><option value="">—</option>${sel(v.region,VENDOR_REGIONS)}</select></div>
         <div><label>Area served (where in Texas)</label><input id="vf_area" value="${esc(v.area_served||'')}" placeholder="e.g. Midland/Odessa, Alpine, Austin metro"></div>
         <div><label>Phone</label><input id="vf_phone" value="${esc(v.phone||'')}"></div>
         <div><label>Email</label><input id="vf_email" value="${esc(v.email||'')}"></div>
