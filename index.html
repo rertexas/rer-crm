@@ -148,6 +148,9 @@
     .topbar{margin-bottom:16px}
     .topbar h2{font-size:20px}
     .panel{padding:16px}
+    .tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+    .tablewrap table th:first-child,.tablewrap table td:first-child{position:sticky;left:0;background:var(--panel);z-index:1;box-shadow:1px 0 0 var(--line)}
+    .tablewrap table tr.clickable td:first-child{background:#fff}
   }
   /* month calendar */
   .cal-head{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
@@ -270,7 +273,7 @@
   const SUPABASE_URL = 'https://rdhgowaockdfpyrzrrpj.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_LUoABxqpg2OJu69QQftVXQ_gLJR_ecw';
   const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  const APP_VERSION = '20261230c';
+  const APP_VERSION = '20261230d';
   (async function checkForUpdate(){
     try{
       if(sessionStorage.getItem('rer_autoreloaded')) return;
@@ -872,6 +875,12 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   function __cfFlat(rf){ return Array.isArray(rf)?rf:(rf?[].concat(...Object.values(rf)):[]); }
   function __cfIsEmail(fn){ return /include all emails|emails, texts, and correspondence/i.test(fn); }
   function __cfIsCond(fn){ return /\(if applicable/i.test(fn); }
+  // ---- Phase review deadlines: 2 business days for non-closing phases (owner's rule: no clock after the contract) ----
+  function addBizDays(d,n){ let dt=new Date(d); if(isNaN(dt)) return null; let added=0; while(added<n){ dt.setDate(dt.getDate()+1); const g=dt.getDay(); if(g!==0&&g!==6) added++; } return dt; }
+  function isClosingPhase(name){ return /clos|buyer/i.test(name||''); }
+  function phaseReviewDeadline(name,p){ if(!p||!p.sub||p.app||isClosingPhase(name)) return null; return addBizDays(p.sub.at,2); }
+  function phaseDueBadge(name,p){ const dl=phaseReviewDeadline(name,p); if(!dl) return ''; const now=new Date(); if(now>dl) return ` <span class="badge att" title="Target: approve within 2 business days of submission">⏰ review overdue</span>`; return ` <span class="badge rev" title="Target: approve within 2 business days of submission">⏰ review by ${dl.toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span>`; }
+  function fileReviewOverdue(items){ const ph=(items||{}).__ph||{}; const now=new Date(); return Object.keys(ph).some(nm=>{ const dl=phaseReviewDeadline(nm,ph[nm]); return dl && now>dl; }); }
   function buildCfForms(f, ttByName){
     const items=f.items||{}; const rep=items.__rep||null;
     const applies=(k,fn)=>!__cfIsCond(fn)||!!(items.__applies&&items.__applies[k]);
@@ -909,7 +918,8 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
         const done = forms.filter(k=>items[k]).length;
         const total = forms.length;
         const pct = total ? Math.round(done/total*100) : 0;
-        return `<tr class="clickable" onclick="openComplianceFile('${r.id}')"><td>${esc(r.deal||'—')}</td><td>${esc(r.type||'—')}</td><td><span class="badge ${badgeClass(r.status)}">${esc(r.status||'Submitted')}</span></td><td>${total?done+'/'+total+' ('+pct+'%)':'—'}</td></tr>`;
+        const od = fileReviewOverdue(items) ? ' <span class="badge att" title="A phase has been awaiting review more than 2 business days">⏰ overdue</span>' : '';
+        return `<tr class="clickable" onclick="openComplianceFile('${r.id}')"><td>${esc(r.deal||'—')}</td><td>${esc(r.type||'—')}</td><td><span class="badge ${badgeClass(r.status)}">${esc(r.status||'Submitted')}</span>${od}</td><td>${total?done+'/'+total+' ('+pct+'%)':'—'}</td></tr>`;
       }).join('');
       list = `<div class="tablewrap"><table><thead><tr><th>Deal</th><th>Type</th><th>Status</th><th>Docs turned in</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     }
@@ -1101,7 +1111,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       let tag;
       if(gray) tag = `<span style="font-weight:400;color:var(--muted);font-size:12px">— not your side</span>`;
       else if(p.app) tag = `<span style="color:var(--green);font-weight:700;font-size:12px">✅ Approved · ${esc(p.app.by)}</span>`;
-      else if(p.sub) tag = `<span style="color:#8a5a12;font-weight:700;font-size:12px">Submitted · ${esc(p.sub.by)}</span>`;
+      else if(p.sub) tag = `<span style="color:#8a5a12;font-weight:700;font-size:12px">Submitted · ${esc(p.sub.by)}</span>${phaseDueBadge(sec.name,p)}`;
       else if(locked) tag = `<span style="color:var(--muted);font-weight:400;font-size:12px">🔒 opens after the previous phase is approved</span>`;
       else tag = `<span style="color:var(--muted);font-weight:400;font-size:13px">${sdone}/${reqForms.length}</span>`;
       const disab = gray || locked || !!p.app;
