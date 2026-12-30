@@ -166,7 +166,22 @@
   .cal-cell .dnum{font-size:12px;font-weight:700}
   .cal-cell.today .dnum{color:var(--orange)}
   .cal-ev{font-size:10.5px;background:var(--orange-soft);color:#9c3d12;border-radius:5px;padding:1px 4px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.5}
-  @media(max-width:760px){ .cal-cell{min-height:60px} .cal-ev{font-size:9px;padding:1px 3px} .cal-cell .dnum{font-size:11px} }
+  .cal-nav.on{background:var(--orange);color:#fff;border-color:var(--orange)}
+  .cal-cell.wk{min-height:150px}
+  .cal-cell .cal-empty{color:var(--muted);font-size:11px;margin-top:4px}
+  .cal-day{padding:2px}
+  @media(max-width:760px){ .cal-cell{min-height:60px} .cal-cell.wk{min-height:120px} .cal-ev{font-size:9px;padding:1px 3px} .cal-cell .dnum{font-size:11px} }
+  /* stacked tables on phones */
+  @media(max-width:640px){
+    .tablewrap.stacked table,.tablewrap.stacked thead,.tablewrap.stacked tbody,.tablewrap.stacked tr,.tablewrap.stacked td{display:block;width:auto}
+    .tablewrap.stacked thead{position:absolute;left:-9999px}
+    .tablewrap.stacked tr{border:1px solid var(--line);border-radius:10px;padding:8px 11px;margin-bottom:10px;background:var(--panel)}
+    .tablewrap.stacked td{border:none;padding:4px 0;display:flex;justify-content:space-between;gap:12px;text-align:right;position:static;box-shadow:none}
+    .tablewrap.stacked table td:first-child{position:static;box-shadow:none;background:none}
+    .tablewrap.stacked td::before{content:attr(data-label);font-weight:700;color:var(--muted);text-align:left;flex:0 0 42%}
+    .tablewrap.stacked td[data-nolabel]{justify-content:flex-end}
+    .tablewrap.stacked td[data-nolabel]::before{content:''}
+  }
 </style>
 </head>
 <body>
@@ -273,7 +288,7 @@
   const SUPABASE_URL = 'https://rdhgowaockdfpyrzrrpj.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_LUoABxqpg2OJu69QQftVXQ_gLJR_ecw';
   const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  const APP_VERSION = '20261230e';
+  const APP_VERSION = '20261230f';
   (async function checkForUpdate(){
     try{
       if(sessionStorage.getItem('rer_autoreloaded')) return;
@@ -511,6 +526,12 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     $('whoami').textContent = (profile.full_name || profile.email || '');
     $('tierPill').textContent = TIERS[profile.tier] || 'Agent';
     buildNav(profile.tier === 'agent');
+    if(!window.__stackInit){
+      window.__stackInit=true;
+      let t; const deb=()=>{ clearTimeout(t); t=setTimeout(()=>{ try{ stackTables(); }catch(e){} },120); };
+      const vb=$('viewBody'); if(vb && window.MutationObserver){ new MutationObserver(deb).observe(vb,{childList:true,subtree:true}); }
+      window.addEventListener('resize', deb);
+    }
     renderView('dashboard');
   }
   // Date the approval gate went live. Accounts created before this are grandfathered (already in use).
@@ -537,6 +558,20 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     return error ? '—' : (count ?? 0);
   }
 
+  // Convert wide tables to stacked cards on phones (skips tables with form inputs — those keep horizontal scroll).
+  function stackTables(){
+    const narrow = window.innerWidth<=640;
+    document.querySelectorAll('#viewBody .tablewrap').forEach(wrap=>{
+      const tbl=wrap.querySelector('table'); if(!tbl){ return; }
+      if(!narrow || tbl.querySelector('input,select,textarea')){ wrap.classList.remove('stacked'); return; }
+      const ths=[...tbl.querySelectorAll('thead th')].map(th=>th.textContent.trim());
+      if(!ths.length){ wrap.classList.remove('stacked'); return; }
+      tbl.querySelectorAll('tbody tr').forEach(tr=>{
+        [...tr.children].forEach((td,i)=>{ const lab=ths[i]; if(lab){ td.setAttribute('data-label',lab); td.removeAttribute('data-nolabel'); } else { td.setAttribute('data-nolabel','1'); } });
+      });
+      wrap.classList.add('stacked');
+    });
+  }
   async function renderView(v) {
     const m = ALL[v]; if(!m) return;
     // Enforce access: CRM-only views for agents without CRM access, admin-only views for agents.
@@ -1748,49 +1783,78 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   }
   const calFmtTime = t => { if(!t) return ''; const [h,mn]=String(t).split(':'); let hr=parseInt(h,10); const ap=hr>=12?'PM':'AM'; hr=hr%12||12; return `${hr}:${mn} ${ap}`; };
   const calFmtRange = r => { const s=calFmtTime(r.start_time), e=calFmtTime(r.end_time); if(s&&e) return `${s} – ${e}`; if(s) return s; return 'All day'; };
-  function calShift(n){ const d=window.__calMonth; window.__calMonth=new Date(d.getFullYear(), d.getMonth()+n, 1); drawCalendar(); }
-  function calToday(){ window.__calMonth=new Date(); drawCalendar(); }
+  function calShift(n){ const d=window.__calCursor||new Date(); const v=window.__calView||'month'; if(v==='month') window.__calCursor=new Date(d.getFullYear(), d.getMonth()+n, 1); else window.__calCursor=new Date(d.getFullYear(), d.getMonth(), d.getDate()+(v==='week'?7*n:n)); drawCalendar(); }
+  function calToday(){ window.__calCursor=new Date(); drawCalendar(); }
+  function calSetView(v){ window.__calView=v; drawCalendar(); }
   function calAddOn(dateStr){ openAddForm('calendar_events'); const el=$('f_event_date'); if(el) el.value=dateStr; }
+  function calEvHtml(ev){ const tr=calFmtRange(ev); const lab=(tr && tr!=='All day')?`<b>${esc(calFmtTime(ev.start_time))}</b> `:''; return `<div class="cal-ev" title="${esc((tr!=='All day'?tr+' ':'')+(ev.title||''))}">${lab}${esc(ev.title||'Event')}</div>`; }
   async function renderCalendar(body) {
-    if(!(window.__calMonth instanceof Date)) window.__calMonth=new Date();
+    if(!(window.__calCursor instanceof Date)) window.__calCursor=new Date();
+    if(!window.__calView) window.__calView='month';
     const { data, error } = await sb.from('calendar_events').select('*').limit(1000);
     if (error) { body.innerHTML = `<div class="addbar"><button class="btn-add" type="button" onclick="openAddForm('calendar_events')">+ Add Event</button></div><div class="msg err">${error.message}</div>`; return; }
     window.__calEvents = data || [];
     drawCalendar();
   }
   function drawCalendar(){
-    const body=$('viewBody'); const events=window.__calEvents||[]; const d=window.__calMonth;
-    const monthName=d.toLocaleDateString(undefined,{month:'long', year:'numeric'});
+    if(!(window.__calCursor instanceof Date)) window.__calCursor=new Date();
+    const view=window.__calView||'month';
+    const body=$('viewBody'); const events=window.__calEvents||[]; const cur=window.__calCursor;
     const todayStr=calKey(new Date());
-    const monthPrefix=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
     const byDay={};
     events.forEach(ev=>{ const k=String(ev.event_date||'').slice(0,10); (byDay[k]=byDay[k]||[]).push(ev); });
     Object.values(byDay).forEach(a=>a.sort((x,y)=>String(x.start_time||'').localeCompare(String(y.start_time||''))));
-    const dow=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(x=>`<div class="cal-dow">${x}</div>`).join('');
-    let cells='';
-    monthMatrix(d).forEach(row=>row.forEach(cell=>{
-      const k=calKey(cell); const out=cell.getMonth()!==d.getMonth(); const today=k===todayStr; const evs=byDay[k]||[];
-      const evHtml=evs.slice(0,3).map(ev=>{ const tr=calFmtRange(ev); const lab=(tr && tr!=='All day')?`<b>${esc(calFmtTime(ev.start_time))}</b> `:''; return `<div class="cal-ev" title="${esc((tr!=='All day'?tr+' ':'')+(ev.title||''))}">${lab}${esc(ev.title||'Event')}</div>`; }).join('');
-      const more=evs.length>3?`<div class="cal-ev" style="background:none;color:var(--muted)">+${evs.length-3} more</div>`:'';
-      cells+=`<div class="cal-cell ${out?'out':''} ${today?'today':''}" onclick="calAddOn('${k}')"><div class="dnum">${cell.getDate()}</div>${evHtml}${more}</div>`;
-    }));
-    const monthEvents=events.filter(ev=>String(ev.event_date||'').slice(0,7)===monthPrefix)
-      .sort((a,b)=>(String(a.event_date)+String(a.start_time||'')).localeCompare(String(b.event_date)+String(b.start_time||'')));
+    const viewBtns=['month','week','day'].map(v=>`<button class="cal-nav ${view===v?'on':''}" type="button" onclick="calSetView('${v}')">${v.charAt(0).toUpperCase()+v.slice(1)}</button>`).join('');
     const fmtDay=k=>{ const dt=new Date(k+'T00:00:00'); return dt.toLocaleDateString(undefined,{weekday:'short', month:'short', day:'numeric'}); };
-    const agenda = monthEvents.length ? monthEvents.map(ev=>`<div class="ev-item"><div class="ev-time">${esc(fmtDay(String(ev.event_date).slice(0,10)))}<br><span style="font-weight:600;color:var(--muted)">${esc(calFmtRange(ev))}</span></div><div class="ev-main"><b>${esc(ev.title||'Event')}</b> ${ev.type?`<span class="tag">${esc(ev.type)}</span>`:''}${ev.notes?`<span class="ev-note">${esc(ev.notes)}</span>`:''}</div></div>`).join('') : '<div class="empty">No events this month. Click any day above to add one.</div>';
+    let title='', main='', agendaTitle='', agendaEvents=[];
+    if(view==='month'){
+      const d=new Date(cur.getFullYear(), cur.getMonth(), 1);
+      title=d.toLocaleDateString(undefined,{month:'long', year:'numeric'});
+      const monthPrefix=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+      const dow=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(x=>`<div class="cal-dow">${x}</div>`).join('');
+      let cells='';
+      monthMatrix(d).forEach(row=>row.forEach(cell=>{
+        const k=calKey(cell); const out=cell.getMonth()!==d.getMonth(); const today=k===todayStr; const evs=byDay[k]||[];
+        const evHtml=evs.slice(0,3).map(calEvHtml).join('');
+        const more=evs.length>3?`<div class="cal-ev" style="background:none;color:var(--muted)">+${evs.length-3} more</div>`:'';
+        cells+=`<div class="cal-cell ${out?'out':''} ${today?'today':''}" onclick="calAddOn('${k}')"><div class="dnum">${cell.getDate()}</div>${evHtml}${more}</div>`;
+      }));
+      main=`<div class="cal-grid">${dow}${cells}</div>`;
+      agendaTitle='This month';
+      agendaEvents=events.filter(ev=>String(ev.event_date||'').slice(0,7)===monthPrefix);
+    } else if(view==='week'){
+      const ws=new Date(cur); ws.setDate(cur.getDate()-cur.getDay()); const we=new Date(ws); we.setDate(ws.getDate()+6);
+      title=`Week of ${ws.toLocaleDateString(undefined,{month:'short',day:'numeric'})} – ${we.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})}`;
+      const dow=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(x=>`<div class="cal-dow">${x}</div>`).join('');
+      let cells='';
+      for(let i=0;i<7;i++){ const cell=new Date(ws); cell.setDate(ws.getDate()+i); const k=calKey(cell); const today=k===todayStr; const evs=byDay[k]||[]; cells+=`<div class="cal-cell wk ${today?'today':''}" onclick="calAddOn('${k}')"><div class="dnum">${cell.toLocaleDateString(undefined,{weekday:'short',day:'numeric'})}</div>${evs.map(calEvHtml).join('')||'<div class="cal-empty">—</div>'}</div>`; }
+      main=`<div class="cal-grid">${dow}${cells}</div>`;
+      agendaTitle='This week';
+      agendaEvents=events.filter(ev=>{ const k=String(ev.event_date||'').slice(0,10); return k>=calKey(ws)&&k<=calKey(we); });
+    } else {
+      const k=calKey(cur);
+      title=cur.toLocaleDateString(undefined,{weekday:'long', month:'long', day:'numeric', year:'numeric'});
+      const evs=byDay[k]||[];
+      const list = evs.length ? evs.map(ev=>`<div class="ev-item"><div class="ev-time">${esc(calFmtRange(ev))}</div><div class="ev-main"><b>${esc(ev.title||'Event')}</b> ${ev.type?`<span class="tag">${esc(ev.type)}</span>`:''}${ev.notes?`<span class="ev-note">${esc(ev.notes)}</span>`:''}</div></div>`).join('') : '<div class="empty">Nothing scheduled this day.</div>';
+      main=`<div class="cal-day"><button class="cal-nav" type="button" onclick="calAddOn('${k}')" style="margin-bottom:12px">+ Add on this day</button>${list}</div>`;
+    }
+    agendaEvents=agendaEvents.sort((a,b)=>(String(a.event_date)+String(a.start_time||'')).localeCompare(String(b.event_date)+String(b.start_time||'')));
+    const agenda = (view!=='day') ? `<div class="panel"><h3>${agendaTitle}</h3>${agendaEvents.length?agendaEvents.map(ev=>`<div class="ev-item"><div class="ev-time">${esc(fmtDay(String(ev.event_date).slice(0,10)))}<br><span style="font-weight:600;color:var(--muted)">${esc(calFmtRange(ev))}</span></div><div class="ev-main"><b>${esc(ev.title||'Event')}</b> ${ev.type?`<span class="tag">${esc(ev.type)}</span>`:''}${ev.notes?`<span class="ev-note">${esc(ev.notes)}</span>`:''}</div></div>`).join(''):'<div class="empty">No events in this range. Click any day above to add one.</div>'}</div>` : '';
     body.innerHTML=`
       <div class="addbar"><button class="btn-add" type="button" onclick="openAddForm('calendar_events')">+ Add Event</button></div>
       <div class="panel">
         <div class="cal-head">
-          <div class="cal-title">${monthName}</div>
+          <div class="cal-title">${esc(title)}</div>
           <button class="cal-nav" type="button" onclick="calShift(-1)">‹ Prev</button>
           <button class="cal-nav" type="button" onclick="calToday()">Today</button>
           <button class="cal-nav" type="button" onclick="calShift(1)">Next ›</button>
+          <span style="width:8px;display:inline-block"></span>
+          ${viewBtns}
         </div>
-        <div class="cal-grid">${dow}${cells}</div>
-        <p style="color:var(--muted);font-size:12.5px;margin-top:10px">Tip: click any day to add an event on that date.</p>
+        ${main}
+        ${view!=='day'?'<p style="color:var(--muted);font-size:12.5px;margin-top:10px">Tip: click any day to add an event on that date.</p>':''}
       </div>
-      <div class="panel"><h3>This month</h3>${agenda}</div>`;
+      ${agenda}`;
   }
     async function renderMarketing(body) {
     const emails = await count('email_campaigns');
