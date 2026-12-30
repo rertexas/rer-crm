@@ -288,7 +288,7 @@
   const SUPABASE_URL = 'https://rdhgowaockdfpyrzrrpj.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_LUoABxqpg2OJu69QQftVXQ_gLJR_ecw';
   const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  const APP_VERSION = '20261230f';
+  const APP_VERSION = '20261230h';
   (async function checkForUpdate(){
     try{
       if(sessionStorage.getItem('rer_autoreloaded')) return;
@@ -361,6 +361,9 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       {v:'directory',t:'Directory',special:'directory'},
       {v:'agentfile',t:'Agent File',special:'agentfile'},
       {v:'docportal',t:'Documents',special:'docportal'},
+      {v:'vendors',t:'Vendors',special:'vendors'},
+      {v:'training',t:'Training',special:'training'},
+      {v:'officedocs',t:'Office Docs',special:'officedocs',boAdmin:true},
       {v:'backoffice',t:'Back Office',special:'backoffice',boAdmin:true},
       {v:'suggestions',t:'Suggestions',special:'suggestions',boAdmin:true},
     ]},
@@ -595,6 +598,9 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       if (m.special === 'calendar')  return renderCalendar(body);
       if (m.special === 'agentfile') return renderAgentFile(body);
       if (m.special === 'docportal') return renderDocPortal(body);
+      if (m.special === 'vendors')   return renderVendors(body);
+      if (m.special === 'training')  return renderTraining(body);
+      if (m.special === 'officedocs')return renderOfficeDocs(body);
       if (m.special === 'reports')   return renderReports(body);
       if (m.special === 'marketing') return renderMarketing(body);
       if (m.special === 'commission')return renderCommission(body);
@@ -2294,6 +2300,271 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   }
   async function viewPortalDoc(path){ const { data, error } = await sb.storage.from('documents').createSignedUrl(path,3600); if(error){ alert(error.message); return; } window.open(data.signedUrl,'_blank'); }
   async function deletePortalDoc(name){ if(!confirm('Delete this document? This cannot be undone.')) return; await sb.storage.from('documents').remove([`${companyId}/portal/${name}`]); loadPortalDocs(); }
+
+  // ===== Vendors (preferred vendor directory, by region + area served) =====
+  const VENDOR_CATS = ['Title / escrow','Inspectors','Surveyors','Lenders','Contractors','Photographers','Insurance','Other'];
+  const VENDOR_REGIONS = ['Permian Basin / West Texas','Austin / Hill Country'];
+  async function renderVendors(body){
+    const admin = profile.tier!=='agent';
+    body.innerHTML = `
+      <div class="note">Preferred vendors for the brokerage — title, inspectors, surveyors, lenders and more, with the area of Texas each one serves.${admin?' Admin staff can add, edit and remove.':''}</div>
+      ${admin?`<div class="panel"><button class="btn-add" type="button" id="vnAdd">+ Add vendor</button><div id="vnForm"></div></div>`:''}
+      <div class="panel">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+          <input type="search" id="vnSearch" placeholder="🔍 Search vendors…" style="flex:1;min-width:180px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;font:inherit">
+          <select id="vnRegion" style="min-width:150px"><option value="">All regions</option>${VENDOR_REGIONS.map(r=>`<option value="${esc(r)}">${esc(r)}</option>`).join('')}</select>
+          <select id="vnCat" style="min-width:150px"><option value="">All categories</option>${VENDOR_CATS.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select>
+        </div>
+        <div id="vnList"><div class="loado">Loading…</div></div>
+      </div>`;
+    if(admin){ const b=$('vnAdd'); if(b) b.onclick=()=>vendorForm(); }
+    { const e=$('vnSearch'); if(e) e.oninput=drawVendors; }
+    ['vnRegion','vnCat'].forEach(id=>{ const e=$(id); if(e) e.onchange=drawVendors; });
+    await loadVendors();
+  }
+  async function loadVendors(){
+    const { data, error } = await sb.from('vendors').select('*').order('name');
+    window.__vendors = error?[]:(data||[]);
+    if(error){ const el=$('vnList'); if(el) el.innerHTML=`<div class="msg err">${esc(error.message)}</div>`; return; }
+    drawVendors();
+  }
+  function drawVendors(){
+    const el=$('vnList'); if(!el) return;
+    const admin = profile.tier!=='agent';
+    const q=(($('vnSearch')||{}).value||'').trim().toLowerCase();
+    const rg=($('vnRegion')||{}).value||''; const ct=($('vnCat')||{}).value||'';
+    const rows=(window.__vendors||[]).filter(v=>{
+      if(rg && (v.region||'')!==rg) return false;
+      if(ct && (v.category||'')!==ct) return false;
+      if(q){ const s=[v.name,v.contact_name,v.category,v.region,v.area_served,v.phone,v.email,v.notes].map(x=>(x||'').toLowerCase()).join(' '); if(!s.includes(q)) return false; }
+      return true;
+    });
+    if(!rows.length){ el.innerHTML=`<div class="empty" style="padding:12px 0">${(window.__vendors||[]).length?'No vendors match your search.':'No vendors yet.'+(admin?' Click + Add vendor to build the list.':'')}</div>`; return; }
+    el.innerHTML = rows.map(v=>`<div class="doc-row" style="align-items:flex-start">
+      <div class="doc-ic">🧰</div>
+      <div class="doc-meta" style="flex:1">
+        <b>${esc(v.name||'')}</b>
+        <span>${[v.category,v.region].filter(Boolean).map(esc).join(' · ')||'—'}</span>
+        ${v.area_served?`<span>📍 Serves: ${esc(v.area_served)}</span>`:''}
+        ${v.contact_name?`<span>${esc(v.contact_name)}</span>`:''}
+        ${(v.phone||v.email)?`<span>${[v.phone?`<a href="tel:${esc(v.phone)}">${esc(v.phone)}</a>`:'', v.email?`<a href="mailto:${esc(v.email)}">${esc(v.email)}</a>`:''].filter(Boolean).join(' · ')}</span>`:''}
+        ${v.notes?`<span style="color:var(--ink2)">${esc(v.notes)}</span>`:''}
+      </div>
+      ${admin?`<div style="white-space:nowrap"><button class="doc-btn" type="button" onclick="vendorForm('${v.id}')">Edit</button> <button class="doc-btn del" type="button" onclick="deleteVendor('${v.id}')">Delete</button></div>`:''}
+    </div>`).join('');
+  }
+  function vendorForm(id){
+    const v = id ? ((window.__vendors||[]).find(x=>x.id===id)||{}) : {};
+    const host=$('vnForm'); if(!host) return;
+    const sel=(cur,opts)=>opts.map(o=>`<option ${o===cur?'selected':''}>${esc(o)}</option>`).join('');
+    host.innerHTML = `<div style="border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:12px">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div><label>Company / vendor name *</label><input id="vf_name" value="${esc(v.name||'')}"></div>
+        <div><label>Contact person</label><input id="vf_contact" value="${esc(v.contact_name||'')}"></div>
+        <div><label>Category</label><select id="vf_cat"><option value="">—</option>${sel(v.category,VENDOR_CATS)}</select></div>
+        <div><label>Region</label><select id="vf_region"><option value="">—</option>${sel(v.region,VENDOR_REGIONS)}</select></div>
+        <div><label>Area served (where in Texas)</label><input id="vf_area" value="${esc(v.area_served||'')}" placeholder="e.g. Midland/Odessa, Alpine, Austin metro"></div>
+        <div><label>Phone</label><input id="vf_phone" value="${esc(v.phone||'')}"></div>
+        <div><label>Email</label><input id="vf_email" value="${esc(v.email||'')}"></div>
+      </div>
+      <label style="display:block;margin-top:10px">Notes</label><textarea id="vf_notes">${esc(v.notes||'')}</textarea>
+      <div id="vf_msg" style="margin-top:8px"></div>
+      <div style="margin-top:10px"><button class="btn-add" type="button" onclick="saveVendor('${id||''}')">${id?'Save changes':'Add vendor'}</button> <button class="btn-add sec" type="button" onclick="$('vnForm').innerHTML=''">Cancel</button></div>
+    </div>`;
+  }
+  async function saveVendor(id){
+    const msg=$('vf_msg');
+    const name=($('vf_name').value||'').trim();
+    if(!name){ if(msg) msg.innerHTML='<div class="msg err">Enter a company/vendor name.</div>'; return; }
+    const rec={ company_id:companyId, name, contact_name:($('vf_contact').value||'').trim()||null, category:($('vf_cat').value||'')||null, region:($('vf_region').value||'')||null, area_served:($('vf_area').value||'').trim()||null, phone:($('vf_phone').value||'').trim()||null, email:($('vf_email').value||'').trim()||null, notes:($('vf_notes').value||'').trim()||null };
+    if(msg) msg.innerHTML='<div class="loado">Saving…</div>';
+    let error;
+    if(id){ ({ error } = await sb.from('vendors').update(rec).eq('id',id)); }
+    else { ({ error } = await sb.from('vendors').insert(rec)); }
+    if(error){ if(msg) msg.innerHTML=`<div class="msg err">${esc(error.message)}</div>`; return; }
+    const f=$('vnForm'); if(f) f.innerHTML=''; await loadVendors();
+  }
+  async function deleteVendor(id){
+    if(!confirm('Remove this vendor? This cannot be undone.')) return;
+    const { error } = await sb.from('vendors').delete().eq('id',id);
+    if(error){ alert(error.message); return; }
+    await loadVendors();
+  }
+
+  // ===== Training Center (learning_items — uploaded videos + links) =====
+  const TRAIN_TRACKS = ['Onboarding','Compliance','Marketing','Sales','Tools / Tech','Office / Admin','Other'];
+  function trainEmbed(url){
+    if(!url) return null; let m;
+    if((m=url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([A-Za-z0-9_-]{6,})/))) return `https://www.youtube.com/embed/${m[1]}`;
+    if((m=url.match(/vimeo\.com\/(?:video\/)?(\d+)/))) return `https://player.vimeo.com/video/${m[1]}`;
+    if((m=url.match(/loom\.com\/(?:share|embed)\/([A-Za-z0-9]+)/))) return `https://www.loom.com/embed/${m[1]}`;
+    if((m=url.match(/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)/))) return `https://drive.google.com/file/d/${m[1]}/preview`;
+    return null;
+  }
+  async function renderTraining(body){
+    const admin = profile.tier!=='agent';
+    body.innerHTML = `
+      <div class="note">Training Center — recorded trainings and how-to videos for the team. Watch any time.${admin?' Admin staff can upload an MP4/file or paste a video link (YouTube, Vimeo, Loom, Google Drive, or a direct MP4 URL).':''}</div>
+      ${admin?`<div class="panel"><button class="btn-add" type="button" id="trAdd">+ Add training</button><div id="trForm"></div></div>`:''}
+      <div class="panel">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+          <input type="search" id="trSearch" placeholder="🔍 Search trainings…" style="flex:1;min-width:180px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;font:inherit">
+          <select id="trTrack" style="min-width:150px"><option value="">All tracks</option>${TRAIN_TRACKS.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('')}</select>
+        </div>
+        <div id="trList"><div class="loado">Loading…</div></div>
+      </div>`;
+    if(admin){ const b=$('trAdd'); if(b) b.onclick=()=>trainingForm(); }
+    { const s=$('trSearch'); if(s) s.oninput=drawTrainings; }
+    { const t=$('trTrack'); if(t) t.onchange=drawTrainings; }
+    await loadTrainings();
+  }
+  async function loadTrainings(){
+    const { data, error } = await sb.from('learning_items').select('*').order('created_at',{ascending:false});
+    window.__trainings = error?[]:(data||[]);
+    if(error){ const el=$('trList'); if(el) el.innerHTML=`<div class="msg err">${esc(error.message)}</div>`; return; }
+    drawTrainings();
+  }
+  function drawTrainings(){
+    const el=$('trList'); if(!el) return;
+    const admin = profile.tier!=='agent';
+    const q=(($('trSearch')||{}).value||'').trim().toLowerCase();
+    const tk=($('trTrack')||{}).value||'';
+    const rows=(window.__trainings||[]).filter(it=>{
+      if(tk && (it.track||'')!==tk) return false;
+      if(q){ const s=[it.title,it.track,it.description].map(x=>(x||'').toLowerCase()).join(' '); if(!s.includes(q)) return false; }
+      return true;
+    });
+    if(!rows.length){ el.innerHTML=`<div class="empty" style="padding:12px 0">${(window.__trainings||[]).length?'No trainings match your search.':'No trainings yet.'+(admin?' Click + Add training to upload one.':'')}</div>`; return; }
+    el.innerHTML = rows.map(it=>{
+      const dt=it.created_at?new Date(it.created_at).toLocaleDateString():'';
+      const kind = it.file_path ? '🎬 Video file' : (it.video_url?'🔗 Link':'');
+      return `<div style="border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px">
+        <div style="display:flex;gap:10px;align-items:flex-start">
+          <div style="flex:1"><b>${esc(it.title||'Training')}</b>
+            <div style="color:var(--muted);font-size:12.5px;margin-top:2px">${[it.track,kind,dt].filter(Boolean).map(esc).join(' · ')}</div>
+            ${it.description?`<div style="margin-top:6px;font-size:13.5px">${esc(it.description)}</div>`:''}
+          </div>
+          <div style="white-space:nowrap">
+            <button class="doc-btn" type="button" onclick="playTraining('${it.id}')">▶ Watch</button>
+            ${admin?`<button class="doc-btn del" type="button" onclick="deleteTraining('${it.id}')">Delete</button>`:''}
+          </div>
+        </div>
+        <div id="tplay_${it.id}" style="margin-top:10px"></div>
+      </div>`;
+    }).join('');
+  }
+  async function playTraining(id){
+    const it=(window.__trainings||[]).find(x=>x.id===id); if(!it) return;
+    const host=$('tplay_'+id); if(!host) return;
+    if(host.innerHTML.trim()){ host.innerHTML=''; return; }
+    host.innerHTML='<div class="loado">Loading…</div>';
+    if(it.file_path){
+      const { data, error } = await sb.storage.from('documents').createSignedUrl(it.file_path, 3600);
+      if(error){ host.innerHTML=`<div class="msg err">${esc(error.message)}</div>`; return; }
+      host.innerHTML=`<video src="${esc(data.signedUrl)}" controls style="width:100%;max-height:420px;border-radius:8px;background:#000"></video>`;
+    } else if(it.video_url){
+      const emb=trainEmbed(it.video_url);
+      if(emb){ host.innerHTML=`<div style="position:relative;padding-bottom:56.25%;height:0;border-radius:8px;overflow:hidden"><iframe src="${esc(emb)}" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe></div>`; }
+      else if(/\.(mp4|webm|ogg|mov|m4v)(\?|#|$)/i.test(it.video_url)){ host.innerHTML=`<video src="${esc(it.video_url)}" controls style="width:100%;max-height:420px;border-radius:8px;background:#000"></video>`; }
+      else { host.innerHTML=`<a class="doc-btn" href="${esc(it.video_url)}" target="_blank" rel="noopener">Open video ↗</a>`; }
+    } else { host.innerHTML='<div class="empty">No video attached.</div>'; }
+  }
+  function trainingForm(){
+    const host=$('trForm'); if(!host) return;
+    host.innerHTML = `<div style="border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:12px">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div><label>Title *</label><input id="tf_title"></div>
+        <div><label>Track</label><input id="tf_track" list="tf_tracks" placeholder="Pick or type…"><datalist id="tf_tracks">${TRAIN_TRACKS.map(t=>`<option value="${esc(t)}"></option>`).join('')}</datalist></div>
+      </div>
+      <label style="display:block;margin-top:10px">Description</label><textarea id="tf_desc" placeholder="What this training covers"></textarea>
+      <label style="display:block;margin-top:10px">Video link <span style="color:var(--muted);font-weight:400">(YouTube, Vimeo, Loom, Google Drive, or a direct MP4 URL)</span></label>
+      <input id="tf_link" placeholder="https://…">
+      <div style="margin:10px 0;color:var(--muted);font-size:12.5px;text-align:center">— or —</div>
+      <label>Upload a video / file <span style="color:var(--muted);font-weight:400">(MP4, MOV, PDF, slides)</span></label>
+      <input type="file" id="tf_file" accept="video/*,.pdf,.ppt,.pptx,.mov,.m4v">
+      <div style="color:var(--muted);font-size:12px;margin-top:4px">Large videos may exceed the upload size limit — for those, paste a link instead.</div>
+      <div id="tf_msg" style="margin-top:8px"></div>
+      <div style="margin-top:10px"><button class="btn-add" type="button" onclick="saveTraining()">Add training</button> <button class="btn-add sec" type="button" onclick="$('trForm').innerHTML=''">Cancel</button></div>
+    </div>`;
+  }
+  async function saveTraining(){
+    const msg=$('tf_msg');
+    const title=($('tf_title').value||'').trim();
+    if(!title){ if(msg) msg.innerHTML='<div class="msg err">Enter a title.</div>'; return; }
+    const track=($('tf_track').value||'').trim()||null;
+    const desc=($('tf_desc').value||'').trim()||null;
+    const link=($('tf_link').value||'').trim();
+    const file=(($('tf_file')||{}).files||[])[0];
+    if(!link && !file){ if(msg) msg.innerHTML='<div class="msg err">Add a video link or choose a file.</div>'; return; }
+    if(!companyId){ if(msg) msg.innerHTML='<div class="msg err">No brokerage linked.</div>'; return; }
+    let file_path=null, video_url=link||null;
+    if(file){
+      if(msg) msg.innerHTML=`<div class="loado">Uploading ${esc(file.name)}…</div>`;
+      const safe=file.name.replace(/[^a-zA-Z0-9._-]/g,'_');
+      file_path=`${companyId}/trainings/${Date.now()}-${safe}`;
+      const { error:upErr } = await sb.storage.from('documents').upload(file_path, file, { contentType:file.type||'application/octet-stream', upsert:false });
+      if(upErr){ if(msg) msg.innerHTML=`<div class="msg err">${esc(upErr.message)}</div>`; return; }
+      video_url=null;
+    }
+    if(msg) msg.innerHTML='<div class="loado">Saving…</div>';
+    const { error } = await sb.from('learning_items').insert({ company_id:companyId, title, track, description:desc, video_url, file_path });
+    if(error){ if(msg) msg.innerHTML=`<div class="msg err">${esc(error.message)}</div>`; return; }
+    const f=$('trForm'); if(f) f.innerHTML=''; await loadTrainings();
+  }
+  async function deleteTraining(id){
+    if(!confirm('Delete this training? This cannot be undone.')) return;
+    const it=(window.__trainings||[]).find(x=>x.id===id);
+    if(it && it.file_path){ try{ await sb.storage.from('documents').remove([it.file_path]); }catch(e){} }
+    const { error } = await sb.from('learning_items').delete().eq('id',id);
+    if(error){ alert(error.message); return; }
+    await loadTrainings();
+  }
+
+  // ===== Office Docs (admin-only private documents, back office) =====
+  async function renderOfficeDocs(body){
+    body.innerHTML = `
+      <div class="note">Back-office only — private documents for admin staff (internal agreements, financials, HR, anything not for the whole brokerage). Agents don't see this section.</div>
+      <div class="panel"><h3>Upload a document</h3>
+        <input type="file" id="odFile" style="display:none" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv">
+        <button class="btn-add" type="button" id="odPick">+ Upload document</button>
+        <div id="odMsg" style="margin-top:10px"></div></div>
+      <div class="panel"><h3>Private documents</h3>
+        <input type="search" id="odSearch" placeholder="🔍 Search documents by name…" style="width:100%;margin-bottom:12px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;font:inherit">
+        <div id="odList"><div class="loado">Loading…</div></div></div>`;
+    { const pick=$('odPick'), fin=$('odFile'); if(pick&&fin){ pick.onclick=()=>fin.click(); fin.onchange=()=>{ if(fin.files[0]) uploadOfficeDoc(fin.files[0]); fin.value=''; }; } }
+    { const s=$('odSearch'); if(s) s.oninput=()=>filterOfficeDocs(s.value); }
+    loadOfficeDocs();
+  }
+  async function loadOfficeDocs(){
+    const el=$('odList'); if(!el) return;
+    const { data, error } = await sb.storage.from('documents').list(`${companyId}/office`, {limit:200, sortBy:{column:'created_at',order:'desc'}});
+    if(error){ el.innerHTML=`<div class="empty" style="padding:12px 0">${esc(error.message)}</div>`; return; }
+    const files=(data||[]).filter(f=>f.name && f.name!=='.emptyFolderPlaceholder');
+    if(!files.length){ el.innerHTML=`<div class="empty" style="padding:12px 0">No private documents yet.</div>`; return; }
+    const nice=n=>n.replace(/^\d+-/,'');
+    el.innerHTML=files.map(f=>{ const p=`${companyId}/office/${f.name}`; const kb=(f.metadata&&f.metadata.size)?Math.round(f.metadata.size/1024)+' KB · ':''; const dt=f.created_at?new Date(f.created_at).toLocaleDateString():''; return `<div class="doc-row" data-docname="${esc(nice(f.name).toLowerCase())}"><div class="doc-ic">🔒</div><div class="doc-meta"><b>${esc(nice(f.name))}</b><span>${kb}${dt}</span></div><button class="doc-btn" type="button" onclick="viewOfficeDoc('${esc(p)}')">View</button><button class="doc-btn del" type="button" onclick="deleteOfficeDoc('${esc(f.name)}')">Delete</button></div>`; }).join('');
+    const s=$('odSearch'); if(s && s.value) filterOfficeDocs(s.value);
+  }
+  function filterOfficeDocs(q){
+    q=(q||'').trim().toLowerCase();
+    const rows=document.querySelectorAll('#odList .doc-row'); let shown=0;
+    rows.forEach(r=>{ const hit=!q || (r.getAttribute('data-docname')||'').includes(q); r.style.display=hit?'':'none'; if(hit) shown++; });
+    let none=$('odNoHits');
+    if(!shown && q){ if(!none){ none=document.createElement('div'); none.id='odNoHits'; none.className='empty'; none.style.padding='12px 0'; $('odList').appendChild(none); } none.textContent='No documents match “'+q+'”.'; }
+    else if(none){ none.remove(); }
+  }
+  async function uploadOfficeDoc(file){
+    const msg=$('odMsg');
+    if(!companyId){ msg.innerHTML=`<div class="msg err">No brokerage linked.</div>`; return; }
+    msg.innerHTML=`<div class="loado">Uploading ${esc(file.name)}…</div>`;
+    const safe=file.name.replace(/[^a-zA-Z0-9._-]/g,'_');
+    const path=`${companyId}/office/${Date.now()}-${safe}`;
+    const { error } = await sb.storage.from('documents').upload(path, file, { contentType:file.type||'application/octet-stream', upsert:false });
+    if(error){ msg.innerHTML=`<div class="msg err">${error.message}</div>`; return; }
+    msg.innerHTML=`<div class="msg ok">Uploaded.</div>`; loadOfficeDocs();
+  }
+  async function viewOfficeDoc(path){ const { data, error } = await sb.storage.from('documents').createSignedUrl(path,3600); if(error){ alert(error.message); return; } window.open(data.signedUrl,'_blank'); }
+  async function deleteOfficeDoc(name){ if(!confirm('Delete this document? This cannot be undone.')) return; await sb.storage.from('documents').remove([`${companyId}/office/${name}`]); loadOfficeDocs(); }
 
   async function renderBackOffice(body){
     const { data, error } = await sb.from('profiles').select('id,full_name,email,tier,compliance_access,marketing_access,created_at,archived').order('tier').order('full_name');
