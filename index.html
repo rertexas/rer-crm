@@ -273,7 +273,7 @@
   const SUPABASE_URL = 'https://rdhgowaockdfpyrzrrpj.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_LUoABxqpg2OJu69QQftVXQ_gLJR_ecw';
   const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  const APP_VERSION = '20261230d';
+  const APP_VERSION = '20261230e';
   (async function checkForUpdate(){
     try{
       if(sessionStorage.getItem('rer_autoreloaded')) return;
@@ -772,16 +772,27 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
 
   async function renderTable(body, m) {
     const table = m.tbl, cols = m.cols;
-    const { data, error } = await sb.from(table).select('*').order('created_at', { ascending:false }).limit(200);
+    const { data, error } = await sb.from(table).select('*').order('created_at', { ascending:false }).limit(1000);
     const bar = addBar(table);
     if (error) { body.innerHTML = bar + `<div class="msg err">${error.message}</div>`; return; }
     if (!data || !data.length) { body.innerHTML = bar + `<div class="panel"><div class="empty">Nothing here yet.${FORMS[table]?' Click <b>+ Add</b> to create your first record.':''}</div></div>`; return; }
     const editable = !!FORMS[table] && !m.boAdmin;
     window.__rowCache = window.__rowCache || {}; window.__rowCache[table] = {}; data.forEach(r => window.__rowCache[table][r.id] = r);
-    const head = cols.map(c => `<th>${c.replace(/_/g,' ')}</th>`).join('') + (editable ? '<th></th>' : '');
-    const rows = data.map(r => { const s=cols.map(c=>String(r[c]??'')).join(' ').toLowerCase(); return `<tr data-s="${esc(s)}">${cols.map(c => `<td>${r[c] ?? '—'}</td>`).join('')}${editable ? `<td style="white-space:nowrap;text-align:right"><button class="doc-btn" type="button" onclick="editRow('${table}','${r.id}')">Edit</button> <button class="doc-btn del" type="button" onclick="deleteRecord('${table}','${r.id}')">Delete</button></td>` : ''}</tr>`; }).join('');
-    body.innerHTML = bar + `<div class="panel"><input type="search" id="tblSearch" placeholder="🔍 Search ${esc(m.t||'records')}…" style="width:100%;margin-bottom:12px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;font:inherit"><div class="tablewrap"><table><thead><tr>${head}</tr></thead><tbody id="tblBody">${rows}</tbody></table></div><div id="tblNo" class="empty" style="display:none;padding:12px 0"></div></div>`;
-    const si=$('tblSearch'); if(si) si.oninput=()=>{ const q=si.value.trim().toLowerCase(); let shown=0; document.querySelectorAll('#tblBody tr').forEach(tr=>{ const hit=!q||(tr.getAttribute('data-s')||'').includes(q); tr.style.display=hit?'':'none'; if(hit)shown++; }); const no=$('tblNo'); if(no){ no.style.display=(!shown&&q)?'':'none'; no.textContent='No matches for “'+si.value+'”.'; } };
+    let sortCol=null, sortAsc=true;
+    const renderRows=()=>{
+      let d=data.slice();
+      if(sortCol!=null){ const c=cols[sortCol]; d.sort((a,b)=>{ let x=a[c]==null?'':a[c], y=b[c]==null?'':b[c]; const nx=parseFloat(x),ny=parseFloat(y); if(!isNaN(nx)&&!isNaN(ny)&&String(x).trim()!==''&&String(y).trim()!==''){x=nx;y=ny;}else{x=String(x).toLowerCase();y=String(y).toLowerCase();} return (x<y?-1:x>y?1:0)*(sortAsc?1:-1); }); }
+      const si=$('tblSearch'); const q=(si?si.value:'').trim().toLowerCase(); let shown=0;
+      const html=d.map(r => { const s=cols.map(c=>String(r[c]??'')).join(' ').toLowerCase(); const hit=!q||s.includes(q); if(hit)shown++; return `<tr style="${hit?'':'display:none'}">${cols.map(c => `<td>${r[c] ?? '—'}</td>`).join('')}${editable ? `<td style="white-space:nowrap;text-align:right"><button class="doc-btn" type="button" onclick="editRow('${table}','${r.id}')">Edit</button> <button class="doc-btn del" type="button" onclick="deleteRecord('${table}','${r.id}')">Delete</button></td>` : ''}</tr>`; }).join('');
+      const tb=$('tblBody'); if(tb) tb.innerHTML=html;
+      const no=$('tblNo'); if(no){ no.style.display=(!shown&&q)?'':'none'; no.textContent='No matches for “'+(si?si.value:'')+'”.'; }
+      document.querySelectorAll('#tblHead th[data-ci]').forEach(th=>{ const ci=+th.getAttribute('data-ci'); const a=th.querySelector('.sarw'); if(a) a.textContent=(sortCol===ci)?(sortAsc?' ▲':' ▼'):''; });
+    };
+    window.__tblSort=(ci)=>{ if(sortCol===ci) sortAsc=!sortAsc; else { sortCol=ci; sortAsc=true; } renderRows(); };
+    const head = cols.map((c,i) => `<th data-ci="${i}" onclick="__tblSort(${i})" style="cursor:pointer;user-select:none" title="Sort by ${esc(c.replace(/_/g,' '))}">${c.replace(/_/g,' ')}<span class="sarw"></span></th>`).join('') + (editable ? '<th></th>' : '');
+    body.innerHTML = bar + `<div class="panel"><input type="search" id="tblSearch" placeholder="🔍 Search ${esc(m.t||'records')}…" style="width:100%;margin-bottom:12px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;font:inherit"><div class="tablewrap"><table><thead><tr id="tblHead">${head}</tr></thead><tbody id="tblBody"></tbody></table></div><div id="tblNo" class="empty" style="display:none;padding:12px 0"></div></div>`;
+    const si=$('tblSearch'); if(si) si.oninput=renderRows;
+    renderRows();
   }
 
   async function renderListings(body) {
@@ -1933,7 +1944,9 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       ${controls}
       <div class="tablewrap"><table><thead>${capHead}</thead><tbody>${capRows||'<tr><td colspan="6" class="empty">No realtors.</td></tr>'}</tbody></table></div>
       ${saveAllBtn}</div>`;
-    body.innerHTML = capPanel + `<div class="panel"><h3>Commission rollup</h3><p style="color:var(--muted);font-size:13px;margin-bottom:10px">Totals from each transaction's saved Commission breakdown. ${profile.tier==='agent'?'Shows your own transactions.':'Whole brokerage.'}</p>${inner}</div>`;
+    window.__commPrintHtml = keys.length ? inner : '';
+    const commPrintBtn = keys.length ? `<button class="doc-btn" type="button" onclick="printCommission()" style="float:right">🖨 Print / export</button>` : '';
+    body.innerHTML = capPanel + `<div class="panel">${commPrintBtn}<h3>Commission rollup</h3><p style="color:var(--muted);font-size:13px;margin-bottom:10px">Totals from each transaction's saved Commission breakdown. ${profile.tier==='agent'?'Shows your own transactions.':'Whole brokerage.'}</p>${inner}</div>`;
   }
   async function saveCap(aid, btn){
     const sp=parseFloat(($('cap_sp_'+aid)||{}).value); const amt=parseFloat(($('cap_amt_'+aid)||{}).value);
@@ -1964,14 +1977,27 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     body.innerHTML = '<div class="loado">Loading ledger…</div>';
     const { data, error } = await sb.from('ledger_entries').select('*').order('entry_date',{ascending:false}).limit(500);
     if(error){ body.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
-    let inc=0, exp=0; (data||[]).forEach(e=>{ const amt=Number(e.amount)||0; if(e.kind==='income') inc+=amt; else exp+=amt; });
-    const net = inc - exp;
-    const rows = (data||[]).map(e=>`<tr><td>${esc(e.entry_date||'—')}</td><td><span class="badge ${e.kind==='income'?'app':'att'}">${e.kind==='income'?'Income':'Expense'}</span></td><td>${esc(e.category||'—')}</td><td>${esc(e.description||'—')}</td><td style="text-align:right">${money(e.amount)}</td><td style="text-align:right"><button class="doc-btn del" type="button" onclick="deleteLedger('${e.id}')">Delete</button></td></tr>`).join('');
+    const all=(data||[]);
+    const catRow=obj=>Object.keys(obj).sort((a,b)=>obj[b]-obj[a]).map(c=>`<tr><td>${esc(c)}</td><td style="text-align:right">${money(obj[c])}</td></tr>`).join('');
+    const drawAcct=()=>{
+      const f=($('le_from')||{}).value||'', t=($('le_to')||{}).value||'';
+      const rowsD=all.filter(e=>{ const d=e.entry_date||''; return (!f||d>=f)&&(!t||d<=t); });
+      let inc=0, exp=0; const catInc={}, catExp={};
+      rowsD.forEach(e=>{ const amt=Number(e.amount)||0; const cat=e.category||'Uncategorized'; if(e.kind==='income'){inc+=amt; catInc[cat]=(catInc[cat]||0)+amt;} else {exp+=amt; catExp[cat]=(catExp[cat]||0)+amt;} });
+      const net=inc-exp;
+      if($('ac_inc')) $('ac_inc').textContent=money(inc);
+      if($('ac_exp')) $('ac_exp').textContent=money(exp);
+      if($('ac_net')) $('ac_net').textContent=money(net);
+      const rows=rowsD.map(e=>`<tr><td>${esc(e.entry_date||'—')}</td><td><span class="badge ${e.kind==='income'?'app':'att'}">${e.kind==='income'?'Income':'Expense'}</span></td><td>${esc(e.category||'—')}</td><td>${esc(e.description||'—')}</td><td style="text-align:right">${money(e.amount)}</td><td style="text-align:right"><button class="doc-btn del" type="button" onclick="deleteLedger('${e.id}')">Delete</button></td></tr>`).join('');
+      if($('ac_ledger')) $('ac_ledger').innerHTML = rowsD.length?`<div class="tablewrap"><table><thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Description</th><th style="text-align:right">Amount</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`:'<div class="empty">No entries in this range.</div>';
+      if($('ac_roll')) $('ac_roll').innerHTML = rowsD.length?`<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px"><div><h4 style="margin:0 0 6px">Income by category</h4><div class="tablewrap"><table><tbody>${catRow(catInc)||'<tr><td class="empty">None</td></tr>'}</tbody></table></div></div><div><h4 style="margin:0 0 6px">Expenses by category</h4><div class="tablewrap"><table><tbody>${catRow(catExp)||'<tr><td class="empty">None</td></tr>'}</tbody></table></div></div>`:'<div class="empty">No entries in this range.</div>';
+      window.__acctPrint=()=>{ const h=`<h2>Summary</h2><table><tbody><tr><th>Income</th><td>${money(inc)}</td></tr><tr><th>Expenses</th><td>${money(exp)}</td></tr><tr><th>Net</th><td>${money(net)}</td></tr></tbody></table><h2>Income by category</h2><table><tbody>${catRow(catInc)||'<tr><td>None</td></tr>'}</tbody></table><h2>Expenses by category</h2><table><tbody>${catRow(catExp)||'<tr><td>None</td></tr>'}</tbody></table><h2>Entries</h2><table><thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Description</th><th>Amount</th></tr></thead><tbody>${rowsD.map(e=>`<tr><td>${esc(e.entry_date||'')}</td><td>${e.kind}</td><td>${esc(e.category||'')}</td><td>${esc(e.description||'')}</td><td>${money(e.amount)}</td></tr>`).join('')}</tbody></table>`; window.printReport('Accounting Ledger'+((f||t)?(' ('+(f||'start')+' to '+(t||'now')+')'):''), h); };
+    };
     body.innerHTML = `
       <div class="stats">
-        <div class="stat"><div class="k">Income</div><div class="v">${money(inc)}</div></div>
-        <div class="stat"><div class="k">Expenses</div><div class="v">${money(exp)}</div></div>
-        <div class="stat"><div class="k">Net</div><div class="v">${money(net)}</div></div>
+        <div class="stat"><div class="k">Income</div><div class="v" id="ac_inc">$0</div></div>
+        <div class="stat"><div class="k">Expenses</div><div class="v" id="ac_exp">$0</div></div>
+        <div class="stat"><div class="k">Net</div><div class="v" id="ac_net">$0</div></div>
       </div>
       <div class="panel"><h3>Add entry</h3>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
@@ -1984,8 +2010,18 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
         <div id="le_msg" style="margin-top:8px"></div>
         <button class="btn" id="le_save" type="button" style="margin-top:12px">Add entry</button>
       </div>
-      <div class="panel"><h3>Ledger</h3>${(data&&data.length)?`<div class="tablewrap"><table><thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Description</th><th style="text-align:right">Amount</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`:'<div class="empty">No entries yet. Add income and expenses above.</div>'}</div>`;
+      <div class="panel"><h3>By category</h3>
+        <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px">
+          <div><label>From</label><input id="le_from" type="date" style="width:auto"></div>
+          <div><label>To</label><input id="le_to" type="date" style="width:auto"></div>
+          <button class="doc-btn" type="button" onclick="(window.__acctPrint||function(){})()" style="margin-left:auto">🖨 Print / export</button>
+        </div>
+        <div id="ac_roll"></div>
+      </div>
+      <div class="panel"><h3>Ledger</h3><div id="ac_ledger"></div></div>`;
+    ['le_from','le_to'].forEach(id=>{ const e=$(id); if(e) e.oninput=drawAcct; });
     const sv = $('le_save'); if(sv) sv.onclick = saveLedger;
+    drawAcct();
   }
   async function saveLedger(){
     const msg = $('le_msg');
@@ -2355,6 +2391,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const rows=d.map(r=>`<tr><td>${esc(r.name)}</td><td>${r.agent!==''?r.agent+'%':'—'}</td><td>${r.brokerage!==''?r.brokerage+'%':'—'}</td><td>${r.cap!==''?'$'+Number(r.cap).toLocaleString():'—'}</td></tr>`).join('');
     window.printReport('Commission Splits', `<table><thead><tr><th>Realtor</th><th>Agent split</th><th>Brokerage split</th><th>Annual cap</th></tr></thead><tbody>${rows}</tbody></table>`);
   };
+  window.printCommission=function(){ window.printReport('Commission Rollup', (window.__commPrintHtml||'<p>No commission data.</p>')); };
 
   // ===== Listing detail + documents =====
   async function openListing(id){
