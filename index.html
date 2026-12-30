@@ -270,7 +270,7 @@
   const SUPABASE_URL = 'https://rdhgowaockdfpyrzrrpj.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_LUoABxqpg2OJu69QQftVXQ_gLJR_ecw';
   const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  const APP_VERSION = '20261230b';
+  const APP_VERSION = '20261230c';
   (async function checkForUpdate(){
     try{
       if(sessionStorage.getItem('rer_autoreloaded')) return;
@@ -482,14 +482,22 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     window.__agentsList = []; window.__agentContacts = [];
     {
       let al=null;
-      try{ const r=await sb.from('agents').select('id,name,phone,email').order('name'); al=r.data; }catch(e){}
+      try{ const r=await sb.from('agents').select('id,name,phone,email,profile_id').order('name'); al=r.data; }catch(e){}
       if(!al){ try{ const r=await sb.from('agents').select('id,name,profile_id').order('name'); al=r.data; }catch(e){} }
-      window.__agentsList = (al||[]).map(a=>({id:a.id,name:a.name}));
-      window.__agentContacts = (al||[]).map(a=>({id:a.id,name:a.name,email:a.email||'',phone:a.phone||''}));
+      let arch=new Set();
+      try{ const {data:ap}=await sb.from('profiles').select('id').eq('archived',true); (ap||[]).forEach(p=>arch.add(p.id)); }catch(e){}
+      al=(al||[]).filter(a=>!arch.has(a.profile_id));
+      window.__agentsList = al.map(a=>({id:a.id,name:a.name}));
+      window.__agentContacts = al.map(a=>({id:a.id,name:a.name,email:a.email||'',phone:a.phone||''}));
     }
     // ---- Access gate (new-account approval) ----
     // Existing users are grandfathered by signup date so no one is locked out; only accounts
     // created after the gate went live must be approved by an admin before they see anything.
+    if (profile.archived) {
+      $('login').classList.add('hidden'); $('app').classList.add('hidden');
+      const pend = $('pending'); if(pend){ pend.classList.remove('hidden'); const t=pend.querySelector('h2'); if(t) t.textContent='Account deactivated'; const w=$('pendingWho'); if(w) w.textContent='This account has been removed. Contact an administrator if this is a mistake.'; const so=$('pendingSignout'); if(so) so.onclick=async()=>{ await sb.auth.signOut(); location.reload(); }; }
+      return;
+    }
     if (!isApproved()) {
       $('login').classList.add('hidden'); $('app').classList.add('hidden');
       const pend = $('pending'); if(pend){ pend.classList.remove('hidden'); const w=$('pendingWho'); if(w) w.textContent='Signed in as '+(profile.email||''); const so=$('pendingSignout'); if(so) so.onclick=async()=>{ await sb.auth.signOut(); location.reload(); }; }
@@ -711,8 +719,8 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   }
 
   async function renderDashboard(body) {
-    const [leads, props, compl, types, contacts, tasks] = await Promise.all(
-      ['leads','properties','compliance_files','transaction_types','contacts','tasks'].map(count));
+    const [leads, props, compl, agentsN, contacts, tasks] = await Promise.all(
+      ['leads','properties','compliance_files','agents','contacts','tasks'].map(count));
     const isAgent = profile.tier === 'agent';
     let capCard='';
     if(isAgent && typeof agentId!=='undefined' && agentId){
@@ -739,7 +747,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
         <div class="stat"><div class="k">Compliance</div><div class="v">${compl}</div></div>
         <div class="stat"><div class="k">Contacts</div><div class="v">${contacts}</div></div>
         <div class="stat"><div class="k">Open Tasks</div><div class="v">${tasks}</div></div>
-        <div class="stat"><div class="k">Transaction Types</div><div class="v">${types}</div></div>
+        <div class="stat"><div class="k">${isAgent?'Realtors':'Agents'}</div><div class="v">${agentsN}</div></div>
       </div>
       ${capCard}
       <div class="panel">
@@ -1695,14 +1703,18 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   }
   async function renderDirectory(body) {
     const { data, error } = await sb.from('profiles').select('*').order('tier');
+    let phoneBy = {};
+    try { const { data: ag } = await sb.from('agents').select('profile_id,phone'); (ag||[]).forEach(a=>{ if(a.profile_id && a.phone) phoneBy[a.profile_id]=a.phone; }); } catch(e){}
     let inner;
+    const people = (data||[]).filter(r=>!r.archived);
     if (error) inner = `<div class="msg err">${error.message}</div>`;
-    else if (!data || !data.length) inner = `<div class="empty">No team members loaded yet.</div>`;
+    else if (!people.length) inner = `<div class="empty">No team members loaded yet.</div>`;
     else {
-      const rows = data.map(r => `<tr><td>${r.full_name ?? '—'}</td><td>${TIERS[r.tier]||r.tier||'—'}</td><td class="dir">${r.email?`<a href="mailto:${r.email}">${r.email}</a>`:'—'}</td></tr>`).join('');
-      inner = `<div class="tablewrap"><table><thead><tr><th>Name</th><th>Role</th><th>Email</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+      const rows = people.map(r => { const ph=phoneBy[r.id]||''; const s=[r.full_name,r.email,ph,TIERS[r.tier]||r.tier].map(x=>String(x||'')).join(' ').toLowerCase(); return `<tr data-s="${esc(s)}"><td>${esc(r.full_name ?? '—')}</td><td>${TIERS[r.tier]||r.tier||'—'}</td><td class="dir">${ph?`<a href="tel:${esc(ph.replace(/[^0-9+]/g,''))}">${esc(ph)}</a>`:'—'}</td><td class="dir">${r.email?`<a href="mailto:${esc(r.email)}">${esc(r.email)}</a>`:'—'}</td></tr>`; }).join('');
+      inner = `<input type="search" id="dirSearch" placeholder="🔍 Search name, email, phone…" style="width:100%;margin-bottom:12px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;font:inherit"><div class="tablewrap"><table><thead><tr><th>Name</th><th>Role</th><th>Phone</th><th>Email</th></tr></thead><tbody id="dirBody">${rows}</tbody></table></div><div id="dirNo" class="empty" style="display:none;padding:12px 0"></div>`;
     }
-    body.innerHTML = `<div class="note">Always-available brokerage directory — click any email to contact. Visible to everyone.</div><div class="panel dir">${inner}</div>`;
+    body.innerHTML = `<div class="note">Always-available brokerage directory — click any email or phone to contact. Visible to everyone.</div><div class="panel dir">${inner}</div>`;
+    const si=$('dirSearch'); if(si) si.oninput=()=>{ const q=si.value.trim().toLowerCase(); let shown=0; document.querySelectorAll('#dirBody tr').forEach(tr=>{ const hit=!q||(tr.getAttribute('data-s')||'').includes(q); tr.style.display=hit?'':'none'; if(hit)shown++; }); const no=$('dirNo'); if(no){ no.style.display=(!shown&&q)?'':'none'; no.textContent='No matches for “'+si.value+'”.'; } };
   }
 
   function calKey(dt){ return `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`; }
@@ -2174,9 +2186,10 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
   async function deletePortalDoc(name){ if(!confirm('Delete this document? This cannot be undone.')) return; await sb.storage.from('documents').remove([`${companyId}/portal/${name}`]); loadPortalDocs(); }
 
   async function renderBackOffice(body){
-    const { data, error } = await sb.from('profiles').select('id,full_name,email,tier,compliance_access,marketing_access,created_at').order('tier').order('full_name');
+    const { data, error } = await sb.from('profiles').select('id,full_name,email,tier,compliance_access,marketing_access,created_at,archived').order('tier').order('full_name');
     if(error){ body.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
-    const people = data || [];
+    const people = (data || []).filter(p=>!p.archived);
+    const archivedPeople = (data || []).filter(p=>p.archived);
     const gate = ACCESS_GATE_SINCE.getTime();
     const isAgent = p => !p.tier || p.tier==='agent';
     const grandf = p => p.created_at && new Date(p.created_at).getTime() < gate;
@@ -2207,12 +2220,30 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       const toggles = adm ? '<span style="color:var(--muted);font-size:12px">—</span>'
         : `<label style="font-size:12px;display:inline-flex;gap:4px;align-items:center;margin-right:10px"><input type="checkbox" ${(gf||p.compliance_access)?'checked':''} ${gf?'disabled':''} onchange="setAccess('${p.id}','compliance_access',this.checked)"> core</label>
            <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center"><input type="checkbox" ${(gf||p.marketing_access)?'checked':''} ${gf?'disabled':''} onchange="setAccess('${p.id}','marketing_access',this.checked)"> CRM</label>`;
-      return `<tr><td><b>${esc(p.full_name||'—')}</b></td><td>${TIERS[p.tier]||p.tier||'Agent'}</td><td class="dir">${p.email?`<a href="mailto:${p.email}">${esc(p.email)}</a>`:'—'}</td><td>${access}</td><td>${toggles}</td></tr>`;
+      const rm = p.id===userId ? '<span style="color:var(--muted);font-size:12px">—</span>'
+        : `<button class="doc-btn del" type="button" onclick="removeUser('${p.id}','${esc((p.full_name||p.email||'this member').replace(/'/g,''))}')">Remove</button>`;
+      return `<tr><td><b>${esc(p.full_name||'—')}</b></td><td>${TIERS[p.tier]||p.tier||'Agent'}</td><td class="dir">${p.email?`<a href="mailto:${p.email}">${esc(p.email)}</a>`:'—'}</td><td>${access}</td><td>${toggles}</td><td style="text-align:right">${rm}</td></tr>`;
     }).join('');
+    const archRows = archivedPeople.map(p=>`<tr style="opacity:.7"><td><b>${esc(p.full_name||'—')}</b></td><td>${TIERS[p.tier]||p.tier||'Agent'}</td><td class="dir">${esc(p.email||'—')}</td><td style="text-align:right"><button class="doc-btn" type="button" onclick="restoreUser('${p.id}')">Restore</button></td></tr>`).join('');
+    const archPanel = archivedPeople.length ? `<div class="panel"><h3 style="color:var(--muted)">Removed members (${archivedPeople.length})</h3>
+        <p style="color:var(--muted);font-size:12.5px;margin-bottom:10px">These people can't sign in. Their past listings and compliance records are kept. Click <b>Restore</b> to bring someone back.</p>
+        <div class="tablewrap"><table><thead><tr><th>Name</th><th>Role</th><th>Email</th><th></th></tr></thead><tbody>${archRows}</tbody></table></div></div>` : '';
     body.innerHTML = pendPanel + `<div class="panel"><h3>All people &amp; access</h3>
-        <p style="color:var(--muted);font-size:12.5px;margin-bottom:10px">Admins and owners have full access. Existing users (before the approval gate) are marked <b>(existing)</b> and always have access. For newer agents, tick <b>core</b> to approve them and <b>CRM</b> to add Leads/Contacts/Marketing/Calendar.</p>
-        <div class="tablewrap"><table><thead><tr><th>Name</th><th>Role</th><th>Email</th><th>Access</th><th>Turn access on/off</th></tr></thead><tbody>${rows}</tbody></table></div>
-        <div id="boMsg" style="margin-top:8px"></div></div>`;
+        <p style="color:var(--muted);font-size:12.5px;margin-bottom:10px">Admins and owners have full access. Existing users (before the approval gate) are marked <b>(existing)</b> and always have access. For newer agents, tick <b>core</b> to approve them and <b>CRM</b> to add Leads/Contacts/Marketing/Calendar. <b>Remove</b> deactivates someone who has left — they lose access but their records stay, and you can restore them.</p>
+        <div class="tablewrap"><table><thead><tr><th>Name</th><th>Role</th><th>Email</th><th>Access</th><th>Turn access on/off</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+        <div id="boMsg" style="margin-top:8px"></div></div>` + archPanel;
+  }
+  async function removeUser(id, name){
+    if(!confirm('Remove '+name+' from the app?\n\nThey will lose access immediately. Their past listings and compliance records are kept, and you can restore them later from the Removed members list.')) return;
+    const { error } = await sb.from('profiles').update({ archived:true }).eq('id', id);
+    const msg=$('boMsg');
+    if(error){ if(msg) msg.innerHTML=`<div class="msg err">Could not remove: ${esc(error.message)}</div>`; else alert(error.message); return; }
+    renderBackOffice($('viewBody'));
+  }
+  async function restoreUser(id){
+    const { error } = await sb.from('profiles').update({ archived:false }).eq('id', id);
+    if(error){ alert(error.message); return; }
+    renderBackOffice($('viewBody'));
   }
   async function renderSuggestions(body){
     body.innerHTML = '<div class="loado">Loading feedback…</div>';
