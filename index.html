@@ -270,7 +270,7 @@
   const SUPABASE_URL = 'https://rdhgowaockdfpyrzrrpj.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_LUoABxqpg2OJu69QQftVXQ_gLJR_ecw';
   const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  const APP_VERSION = '20261230a';
+  const APP_VERSION = '20261230b';
   (async function checkForUpdate(){
     try{
       if(sessionStorage.getItem('rer_autoreloaded')) return;
@@ -480,12 +480,12 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const { data: myAgent } = await sb.from('agents').select('id').eq('profile_id', user.id).maybeSingle();
     agentId = myAgent ? myAgent.id : null;
     window.__agentsList = []; window.__agentContacts = [];
-    if (profile.tier !== 'agent') {
-      const { data: al } = await sb.from('agents').select('id,name,profile_id').order('name');
+    {
+      let al=null;
+      try{ const r=await sb.from('agents').select('id,name,phone,email').order('name'); al=r.data; }catch(e){}
+      if(!al){ try{ const r=await sb.from('agents').select('id,name,profile_id').order('name'); al=r.data; }catch(e){} }
       window.__agentsList = (al||[]).map(a=>({id:a.id,name:a.name}));
-      const pids=(al||[]).map(a=>a.profile_id).filter(Boolean); let em={},ph={};
-      if(pids.length){ const {data:pf}=await sb.from('profiles').select('id,email').in('id',pids); (pf||[]).forEach(p=>em[p.id]=p.email||''); try{ const {data:afs}=await sb.from('agent_file').select('profile_id,phone,cell').in('profile_id',pids); (afs||[]).forEach(a=>ph[a.profile_id]=a.phone||a.cell||''); }catch(e){} }
-      window.__agentContacts = (al||[]).map(a=>({id:a.id,name:a.name,email:em[a.profile_id]||'',phone:ph[a.profile_id]||''}));
+      window.__agentContacts = (al||[]).map(a=>({id:a.id,name:a.name,email:a.email||'',phone:a.phone||''}));
     }
     // ---- Access gate (new-account approval) ----
     // Existing users are grandfathered by signup date so no one is locked out; only accounts
@@ -577,7 +577,7 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       ? `<label>Assign to realtor</label><select id="f_assign_agent"><option value="">— Unassigned —</option>${window.__agentsList.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select>`
       : '';
     const agentPickBlock = (table==='properties' && (window.__agentContacts||[]).length)
-      ? `<label>Listing agent (pick to auto-fill name, phone &amp; email)</label><select id="f_agentpick" onchange="fillAgentContact()"><option value="">— pick an agent —</option>${window.__agentContacts.map((a,i)=>`<option value="${i}">${esc(a.name)}</option>`).join('')}</select>`
+      ? `<label>Listing agent — assigns the realtor and fills their phone &amp; email</label><select id="f_agentpick" onchange="fillAgentContact()"><option value="">— pick an agent —</option>${window.__agentContacts.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select><input type="hidden" id="f_agent_id">`
       : '';
     $('modalBody').innerHTML = importBlock + assignBlock + agentPickBlock + fields.map(f => {
       const id = 'f_' + f.n;
@@ -596,11 +596,12 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       fields.forEach(f => { const el = $('f_' + f.n); if (el && existing[f.n] != null) el.value = existing[f.n]; });
       if (table === 'properties' && existing.custom_fields) { Object.entries(existing.custom_fields).forEach(([k,v]) => addCustomRow(k, v)); }
       const _a = $('f_assign_agent'); if (_a && existing.agent_id) _a.value = existing.agent_id;
+      if (table === 'properties') { const _ap=$('f_agentpick'), _ah=$('f_agent_id'); if(existing.agent_id){ if(_ap) _ap.value=existing.agent_id; if(_ah) _ah.value=existing.agent_id; } }
     }
     $('saveBtn').onclick = () => saveRecord(table, existing);
     $('modal').classList.remove('hidden');
   }
-  function fillAgentContact(){ const sel=$('f_agentpick'); if(!sel||sel.value==='') return; const a=(window.__agentContacts||[])[+sel.value]; if(!a) return; const setv=(id,v)=>{ const e=$('f_'+id); if(e) e.value=v||''; }; setv('realtor',a.name); setv('realtor_phone',a.phone); setv('realtor_email',a.email); }
+  function fillAgentContact(){ const sel=$('f_agentpick'); if(!sel) return; const a=(window.__agentContacts||[]).find(x=>String(x.id)===sel.value); const hid=$('f_agent_id'); if(hid) hid.value=a?a.id:''; if(!a) return; const setv=(id,v)=>{ const e=$('f_'+id); if(e) e.value=v||''; }; setv('realtor',a.name); setv('realtor_phone',a.phone); setv('realtor_email',a.email); }
 
   // ---- MLS PDF import (auto-fill the listing form) ----
   function loadPdfJs(){
@@ -689,9 +690,10 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       else if (f.req) { $('modalMsg').innerHTML = `<div class="msg err">${f.l} is required.</div>`; return; }
       else if (existing) { row[f.n] = null; }
     }
-    if (!existing && ['leads','properties','contacts','buyers','sellers'].includes(table)) row.agent_id = agentId;
+    if (!existing && ['leads','contacts','buyers','sellers'].includes(table)) row.agent_id = agentId;
     const _asg = $('f_assign_agent');
     if (table === 'leads' && _asg) row.agent_id = _asg.value || null;
+    if (table === 'properties') { const _ah=$('f_agent_id'); if(_ah && _ah.value){ row.agent_id = _ah.value; } else if(!existing){ row.agent_id = agentId; } }
     if (table === 'properties') { const cf={}; document.querySelectorAll('#customFields > div').forEach(d=>{ const nm=(d.querySelector('.cf-name')||{}).value||''; const vv=(d.querySelector('.cf-val')||{}).value||''; if(nm.trim()) cf[nm.trim()]=vv.trim(); }); if(Object.keys(cf).length) row.custom_fields=cf; else if(existing) row.custom_fields=null; }
     if (!existing && table === 'calendar_events') row.owner_id = userId;
     $('modalMsg').innerHTML = '<div class="loado">Saving…</div>';
@@ -766,8 +768,9 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const editable = !!FORMS[table] && !m.boAdmin;
     window.__rowCache = window.__rowCache || {}; window.__rowCache[table] = {}; data.forEach(r => window.__rowCache[table][r.id] = r);
     const head = cols.map(c => `<th>${c.replace(/_/g,' ')}</th>`).join('') + (editable ? '<th></th>' : '');
-    const rows = data.map(r => `<tr>${cols.map(c => `<td>${r[c] ?? '—'}</td>`).join('')}${editable ? `<td style="white-space:nowrap;text-align:right"><button class="doc-btn" type="button" onclick="editRow('${table}','${r.id}')">Edit</button> <button class="doc-btn del" type="button" onclick="deleteRecord('${table}','${r.id}')">Delete</button></td>` : ''}</tr>`).join('');
-    body.innerHTML = bar + `<div class="panel"><div class="tablewrap"><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
+    const rows = data.map(r => { const s=cols.map(c=>String(r[c]??'')).join(' ').toLowerCase(); return `<tr data-s="${esc(s)}">${cols.map(c => `<td>${r[c] ?? '—'}</td>`).join('')}${editable ? `<td style="white-space:nowrap;text-align:right"><button class="doc-btn" type="button" onclick="editRow('${table}','${r.id}')">Edit</button> <button class="doc-btn del" type="button" onclick="deleteRecord('${table}','${r.id}')">Delete</button></td>` : ''}</tr>`; }).join('');
+    body.innerHTML = bar + `<div class="panel"><input type="search" id="tblSearch" placeholder="🔍 Search ${esc(m.t||'records')}…" style="width:100%;margin-bottom:12px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;font:inherit"><div class="tablewrap"><table><thead><tr>${head}</tr></thead><tbody id="tblBody">${rows}</tbody></table></div><div id="tblNo" class="empty" style="display:none;padding:12px 0"></div></div>`;
+    const si=$('tblSearch'); if(si) si.oninput=()=>{ const q=si.value.trim().toLowerCase(); let shown=0; document.querySelectorAll('#tblBody tr').forEach(tr=>{ const hit=!q||(tr.getAttribute('data-s')||'').includes(q); tr.style.display=hit?'':'none'; if(hit)shown++; }); const no=$('tblNo'); if(no){ no.style.display=(!shown&&q)?'':'none'; no.textContent='No matches for “'+si.value+'”.'; } };
   }
 
   async function renderListings(body) {
@@ -786,25 +789,32 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const counts = {}; all.forEach(r=>{ const s=r.status||'—'; counts[s]=(counts[s]||0)+1; });
     const statusOpts = ['<option value="">Any status</option>'].concat(statuses.map(s=>`<option value="${s}" ${s==='Active'?'selected':''}>${s}${counts[s]?' ('+counts[s]+')':''}</option>`)).join('');
     const catOpts = ['<option value="">All property types</option>'].concat(cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`)).join('');
+    const agentCounts = {}; all.forEach(r=>{ const a=(r.realtor||'').trim(); if(a) agentCounts[a]=(agentCounts[a]||0)+1; });
+    const agentNames = Object.keys(agentCounts).sort((a,b)=>a.localeCompare(b));
+    const unassignedN = all.filter(r=>!(r.realtor||'').trim()).length;
+    const agentOpts = ['<option value="">All agents</option>'].concat(agentNames.map(a=>`<option value="${esc(a)}">${esc(a)} (${agentCounts[a]})</option>`)).concat(unassignedN?[`<option value="__none">Unassigned (${unassignedN})</option>`]:[]).join('');
     body.innerHTML = `
       <style>
         .lsearch{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
         .lsearch input,.lsearch select{padding:8px 10px;border-radius:8px}
         .lgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px}
-        .lcard{background:#121212;border:1px solid var(--line,#242424);border-radius:12px;overflow:hidden;cursor:pointer;transition:transform .12s ease,border-color .12s}
-        .lcard:hover{transform:translateY(-3px);border-color:#3b3b3b}
-        .lcard-img{height:165px;background:#1b1b1b center/cover no-repeat;position:relative;display:flex;align-items:center;justify-content:center;color:var(--muted,#888);font-size:12px}
-        .lcard-badge{position:absolute;top:8px;left:8px;background:rgba(0,0,0,.72);color:#fff;font-size:10.5px;letter-spacing:.3px;padding:3px 9px;border-radius:999px;text-transform:uppercase}
-        .lcard-b{padding:10px 12px}
-        .lcard-price{font-size:18px;font-weight:700;color:#fff}
-        .lcard-meta{color:var(--muted,#9a9a9a);font-size:12px;margin:3px 0}
-        .lcard-name{font-size:12.5px;margin-top:3px;line-height:1.35;color:#d8d8d8}
+        .lcard{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;cursor:pointer;transition:transform .12s ease,box-shadow .15s;box-shadow:var(--shadow-sm)}
+        .lcard:hover{transform:translateY(-3px);box-shadow:var(--shadow)}
+        .lcard-img{height:165px;background:#efece5 center/cover no-repeat;position:relative;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px}
+        .lcard-badge{position:absolute;top:8px;left:8px;background:rgba(22,22,22,.78);color:#fff;font-size:10.5px;letter-spacing:.3px;padding:3px 9px;border-radius:999px;text-transform:uppercase}
+        .lcard-b{padding:11px 13px}
+        .lcard-price{font-size:18px;font-weight:700;color:var(--ink)}
+        .lcard-meta{color:var(--muted);font-size:12px;margin:3px 0}
+        .lcard-name{font-size:12.5px;margin-top:3px;line-height:1.35;color:var(--ink2)}
+        .lcard-agent{font-size:12px;margin-top:7px;padding-top:7px;border-top:1px solid var(--line);color:var(--ink);font-weight:600;display:flex;align-items:center;gap:5px}
+        .lcard-agent.none{color:var(--muted);font-weight:500}
       </style>
       ${addBar('properties')}
       <div class="panel">
         <div class="lsearch">
           <input id="lf_q" placeholder="Search address, city, name…" style="flex:1;min-width:200px">
           <select id="lf_cat" style="min-width:170px">${catOpts}</select>
+          <select id="lf_agent" style="min-width:160px">${agentOpts}</select>
           <select id="lf_status" style="min-width:130px">${statusOpts}</select>
           <input id="lf_min" type="number" placeholder="Min $" style="width:105px">
           <input id="lf_max" type="number" placeholder="Max $" style="width:105px">
@@ -816,9 +826,10 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
     const money=n=>'$'+(Number(n)||0).toLocaleString();
     const draw = () => {
       const st=($('lf_status')||{}).value||'', ct=($('lf_cat')||{}).value||'', q=(($('lf_q')||{}).value||'').toLowerCase();
+      const ag=($('lf_agent')||{}).value||'';
       const mn=parseFloat(($('lf_min')||{}).value)||0, mx=parseFloat(($('lf_max')||{}).value); const hasMx=!isNaN(mx);
       const sort=($('lf_sort')||{}).value||'new';
-      let rows = all.filter(r=>{ const p=Number(r.price)||0; return (!st||r.status===st)&&(!ct||r.type===ct)&&(!q||[r.name,r.city,r.address].some(v=>(v||'').toLowerCase().includes(q)))&&p>=mn&&(!hasMx||p<=mx); });
+      let rows = all.filter(r=>{ const p=Number(r.price)||0; const rl=(r.realtor||'').trim(); const agOk = !ag || (ag==='__none'?!rl:rl===ag); return agOk&&(!st||r.status===st)&&(!ct||r.type===ct)&&(!q||[r.name,r.city,r.address,r.realtor].some(v=>(v||'').toLowerCase().includes(q)))&&p>=mn&&(!hasMx||p<=mx); });
       if(sort==='phi') rows=rows.slice().sort((a,b)=>(Number(b.price)||0)-(Number(a.price)||0));
       else if(sort==='plo') rows=rows.slice().sort((a,b)=>(Number(a.price)||0)-(Number(b.price)||0));
       const el=$('lf_grid');
@@ -835,12 +846,13 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
             <div class="lcard-meta">${esc(meta)}</div>
             <div class="lcard-name">${esc(r.name||'')}</div>
             ${loc?`<div class="lcard-meta">${esc(loc)}</div>`:''}
+            ${(r.realtor||'').trim()?`<div class="lcard-agent" title="Listing agent">👤 ${esc(r.realtor)}</div>`:`<div class="lcard-agent none">👤 Unassigned</div>`}
           </div>
         </div>`;
       }).join('')}</div>`; }
       const cEl=$('lf_count'); if(cEl) cEl.textContent = rows.length+' of '+all.length+' listings';
     };
-    ['lf_status','lf_cat','lf_sort'].forEach(id=>{ const e=$(id); if(e) e.onchange=draw; });
+    ['lf_status','lf_cat','lf_sort','lf_agent'].forEach(id=>{ const e=$(id); if(e) e.onchange=draw; });
     ['lf_q','lf_min','lf_max'].forEach(id=>{ const e=$(id); if(e) e.oninput=draw; });
     if(error){ const el=$('lf_grid'); if(el) el.innerHTML = `<div class="msg err">${esc(error.message)}</div>`; } else draw();
   }
@@ -1748,12 +1760,10 @@ properties: [ {n:'name',l:'Listing name',req:1},{n:'type',l:'Type / Category',op
       <div class="panel"><h3>This month</h3>${agenda}</div>`;
   }
     async function renderMarketing(body) {
-    const [emails, news, social] = await Promise.all([count('email_campaigns'), count('newsletters'), count('social_posts')]);
+    const emails = await count('email_campaigns');
     body.innerHTML = `
       <div class="stats">
-        <div class="stat"><div class="k">Email Blasts</div><div class="v">${emails}</div></div>
-        <div class="stat"><div class="k">Newsletters</div><div class="v">${news}</div></div>
-        <div class="stat"><div class="k">Social Posts</div><div class="v">${social}</div></div>
+        <div class="stat"><div class="k">Saved Campaigns</div><div class="v">${emails}</div></div>
       </div>
       <div class="panel"><h3>Email blast</h3>
         <p style="margin-bottom:12px">Pick an audience, write your message, and send. Use <b>{name}</b> in the message to drop in each recipient's name.</p>
